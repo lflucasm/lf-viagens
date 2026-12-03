@@ -356,7 +356,7 @@ def pensar(dados, turno, semanal, aprendizados, agora):
         "https://api.openai.com/v1/chat/completions", data=corpo,
         headers={"Authorization": "Bearer " + config.openai_key,
                  "Content-Type": "application/json"})
-    with urllib.request.urlopen(req, timeout=240) as r:
+    with urllib.request.urlopen(req, timeout=420) as r:  # modelo de raciocinio + ~65 mil chars: leva minutos
         return json.loads(json.loads(r.read().decode())["choices"][0]["message"]["content"])
 
 
@@ -425,8 +425,8 @@ def main():
     cards, mov, fone_cliente, situacao = coletar_crm(agora, desde)
     try:
         sem_card, esperando, time, agenda_luna, luna_enviados = coletar_chat(agora, desde, cards, fone_cliente)
-    except ErroVollyChat as e:
-        print("aviso: VollyChat indisponivel (%s) - segue so com o CRM" % e)
+    except (ErroVollyChat, OSError) as e:  # OSError: timeout/conexao derrubada
+        print("aviso: VollyChat indisponivel (%s) - segue so com o CRM" % str(e)[:120])
         sem_card, esperando, time = [], [], {"aviso": "VollyChat indisponível nesta rodada"}
         agenda_luna, luna_enviados = None, None
     mov["followups_enviados_pela_luna"] = luna_enviados

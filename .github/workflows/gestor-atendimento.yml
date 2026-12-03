@@ -30,7 +30,7 @@ on:
 jobs:
   gestor:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
 
@@ -69,4 +69,5 @@ jobs:
         run: |
           ARGS="--turno $TURNO"
           if [ "$PLANO" = "true" ]; then ARGS="$ARGS --plano"; fi
-          python3 src/gestor_atendimento.py $ARGS
+          # Volly as vezes derruba a conexao: 1 nova tentativa (o vigia nao repete na janela)
+          python3 src/gestor_atendimento.py $ARGS || { sleep 60; python3 src/gestor_atendimento.py $ARGS; }
