@@ -1,0 +1,69 @@
+name: Gestor de atendimento (briefing 08h / resumo 18h)
+
+# src/gestor_atendimento.py: le CRM da Volly + VollyChat, a IA (OpenAI) monta
+# o briefing/resumo com o playbook de docs/atendimento/gestor/playbook.md e
+# entrega no grupo do time no WhatsApp (OpenWA) - ou no Telegram enquanto o
+# OpenWA nao estiver no ar. Sabado 18h tambem confere as previsoes da semana.
+#
+# Disparado pelo vigia (pg_cron, migration 20261203130000): 08h e 18h, seg a
+# sab. Repo do Actions e publico: o script nao imprime nada de cliente aqui.
+#
+# concurrency: mesmo grupo dos outros que autenticam na Volly (refresh_token
+# giratorio de uso unico - ver relatorio-gestao.yml).
+concurrency:
+  group: milhasflow-auth
+  cancel-in-progress: false
+
+on:
+  workflow_dispatch:
+    inputs:
+      turno:
+        description: "manha = briefing; noite = resumo do dia"
+        type: choice
+        options: [manha, noite]
+        default: manha
+      plano:
+        description: "So gerar, sem enviar nem gravar"
+        type: boolean
+        default: false
+
+jobs:
+  gestor:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Gerar e entregar
+        env:
+          MILHASFLOW_EMAIL: ${{ secrets.MILHASFLOW_EMAIL }}
+          MILHASFLOW_SENHA: ${{ secrets.MILHASFLOW_SENHA }}
+          MILHASFLOW_ANON_KEY: ${{ secrets.MILHASFLOW_ANON_KEY }}
+          ORGANIZATION_ID: ${{ secrets.ORGANIZATION_ID }}
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_WEB_URL: ${{ secrets.SUPABASE_WEB_URL }}
+          SUPABASE_WEB_SERVICE_KEY: ${{ secrets.SUPABASE_WEB_SERVICE_KEY }}
+          CHAT_URL: ${{ secrets.CHAT_URL }}
+          CHAT_ANON_KEY: ${{ secrets.CHAT_ANON_KEY }}
+          CHAT_ORGANIZATION_ID: ${{ secrets.CHAT_ORGANIZATION_ID }}
+          CHAT_REFRESH_TOKEN: ${{ secrets.CHAT_REFRESH_TOKEN }}
+          TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          OPENAI_MODEL_GESTOR: ${{ vars.OPENAI_MODEL_GESTOR }}
+          GESTOR_APELIDOS: ${{ secrets.GESTOR_APELIDOS }}
+          # WhatsApp do time (vazios = cai no Telegram)
+          OPENWA_URL: ${{ secrets.OPENWA_URL }}
+          OPENWA_SESSION_ID: ${{ secrets.OPENWA_SESSION_ID }}
+          OPENWA_API_KEY: ${{ secrets.OPENWA_API_KEY }}
+          WHATSAPP_GRUPO_TIME: ${{ secrets.WHATSAPP_GRUPO_TIME }}
+          TURNO: ${{ github.event.inputs.turno }}
+          PLANO: ${{ github.event.inputs.plano }}
+        run: |
+          ARGS="--turno $TURNO"
+          if [ "$PLANO" = "true" ]; then ARGS="$ARGS --plano"; fi
+          python3 src/gestor_atendimento.py $ARGS

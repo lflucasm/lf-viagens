@@ -32,6 +32,9 @@ PADROES = {
     # Horizonte em dias: voo mais distante que isso raramente tem malha
     # publicada e so gastaria cota.
     "MALHA_DIAS": "120",
+    # sem default; listada pra variavel de ambiente (GitHub Actions) valer.
+    "OPENAI_API_KEY": "",
+    "GESTOR_APELIDOS": "",
 }
 
 
@@ -102,6 +105,10 @@ class Config(object):
         self.chat_anon_key = v.get("CHAT_ANON_KEY", "")
         self.chat_organization_id = v.get("CHAT_ORGANIZATION_ID", "")
         self.chat_refresh_token = v.get("CHAT_REFRESH_TOKEN", "")
+
+        # OpenAI - gestor de atendimento (src/gestor_atendimento.py)
+        self.openai_key = v.get("OPENAI_API_KEY", "")
+        self.gestor_apelidos = v.get("GESTOR_APELIDOS", "")
 
         # URL publica do painel (deploy no Vercel). Usada para montar o link
         # "ver no painel" nos alertas do Telegram - ver alertas.link_painel.

@@ -1,0 +1,476 @@
+"""Gestor de atendimento: briefing das 08h e resumo das 18h (seg-sab) pro time.
+
+Le o CRM da Volly (src/volly.py) e o VollyChat (src/volly_chat.py), monta uma
+ficha por lead aberto (coluna, dias parado, follow-up, conversa recente),
+manda pra OpenAI junto com o playbook (docs/atendimento/gestor/playbook.md) e
+entrega a mensagem pronta no grupo do time no WhatsApp (OpenWA) - ou no
+Telegram, enquanto o OpenWA nao esta no ar.
+
+Cada rodada fica em `gestor_atendimento` (Supabase do painel). No sabado as
+18h a rodada e "semanal": as previsoes de lead quente da semana sao
+conferidas contra o que aconteceu no CRM, e a IA reescreve os `aprendizados`
+que entram em todas as rodadas seguintes. E assim que o agente evolui.
+
+Os workflows rodam num repositorio PUBLICO (logs abertos): dentro do GitHub
+Actions o script nao imprime nada de cliente, so contagens.
+
+Uso:
+    python3 src/gestor_atendimento.py --dados             # so o JSON coletado
+    python3 src/gestor_atendimento.py --plano             # chama a IA, imprime, nao envia
+    python3 src/gestor_atendimento.py                     # envia + grava (turno pela hora)
+    python3 src/gestor_atendimento.py --turno noite --semanal
+"""
+
+import argparse
+import datetime as dt
+import html
+import json
+import os
+import re
+import sys
+import urllib.request
+from collections import defaultdict
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from config import config
+from volly import Volly
+from volly_chat import VollyChat, ErroVollyChat
+import alertas
+import gestao as g
+import revisao_luna
+import supabase_rest
+
+RAIZ = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+PLAYBOOK = os.path.join(RAIZ, "docs", "atendimento", "gestor", "playbook.md")
+BRT = dt.timezone(dt.timedelta(hours=-3))
+TABELA = "gestor_atendimento"
+FUNIS_VENDA = ("Funil Comercial", "Recuperação de Venda")
+FINAIS = ("ganho", "perdido", "recuperado")
+FOLLOWUP_FEITO = ("completed", "dismissed", "done")
+TAGS_FORA = ("operadora", "interno", "não atender", "nao atender", "milhas")
+HORAS_CHAT = 72          # janela de conversa lida
+MSGS_POR_CONVERSA = 12   # ultimas mensagens de cada conversa que vao pra IA
+NO_ACTIONS = bool(os.environ.get("GITHUB_ACTIONS"))
+# Nome dos membros do VollyChat que estao sem display_name: GESTOR_APELIDOS no
+# .env / secret do Actions, "<8 1os do user_id>=Nome,..." (fora do codigo: o
+# repo do Actions e publico). Com display_name cadastrado, ele passa na frente.
+APELIDOS = dict(x.split("=", 1) for x in (config.gestor_apelidos or "").split(",") if "=" in x)
+# Avisos que a Volly manda pro celular do proprio time: conversa com isso nao e de cliente.
+AVISO_INTERNO = ("🎯 *Novo lead no CRM*", "⏰ *Cliente esperando resposta")
+
+
+# --- helpers ---------------------------------------------------------
+
+def _ts(s):
+    if not s:
+        return None
+    try:
+        d = dt.datetime.fromisoformat(str(s).replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    return d if d.tzinfo else d.replace(tzinfo=dt.timezone.utc)
+
+
+def _fone(s):
+    """Ultimos 8 digitos: casa com e sem o 9 e com/sem DDI."""
+    d = re.sub(r"\D", "", s or "")
+    return d[-8:] if len(d) >= 8 else ""
+
+
+def _primeiro(nome):
+    return (nome or "").strip().split(" ")[0] or "?"
+
+
+def _horas(desde, agora):
+    return round((agora - desde).total_seconds() / 3600, 1) if desde else None
+
+
+def _papel(m, nomes):
+    """nomes = user_id -> primeiro nome dos membros do chat. Autor fora da
+    lista e a automacao do CRM; sem autor e mensagem mandada do celular."""
+    if m.get("is_internal_note"):
+        return "NOTA"
+    if m.get("direction") == "in":
+        return "CLIENTE"
+    if (m.get("body") or "").startswith("*Luna*"):
+        return "LUNA"
+    autor = m.get("author_user_id")
+    if not autor:
+        return "EQUIPE(celular)"
+    return "EQUIPE(%s)" % nomes[autor] if autor in nomes else "AUTOMACAO"
+
+
+def _tags(conversa):
+    return [((t.get("tags") or {}).get("name") or "") for t in conversa.get("conversation_tags") or []]
+
+
+# --- CRM -------------------------------------------------------------
+
+def situacao_dos_cards(placements, funis):
+    """id curto da cotacao -> 'fechou' | 'perdeu' | 'aberto (<coluna>)'.
+    Uma cotacao pode estar no Comercial (perdido) e na Recuperacao ao mesmo
+    tempo: ganho/recuperado em qualquer funil vale venda."""
+    cols = defaultdict(set)
+    for p in placements:
+        if funis.get(p.get("funnel_id")) in FUNIS_VENDA:
+            cols[p["quote_id"][:8]].add(p["column_key"])
+    out = {}
+    for q, cs in cols.items():
+        if cs & {"ganho", "recuperado"}:
+            out[q] = "fechou"
+        elif cs <= {"perdido", "perdido_recente"}:
+            out[q] = "perdeu"
+        else:
+            out[q] = "aberto (%s)" % ", ".join(sorted(cs - {"perdido"}))
+    return out
+
+
+def coletar_crm(agora, desde):
+    v = Volly()
+    funis = {f["id"]: f["name"] for f in v.crm_funis()}
+    titulos = {(c["funnel_id"], c["column_key"]): c["title"] for c in v.crm_colunas()}
+    cotacoes = {c["id"]: c for c in v.crm_cotacoes()}
+    placements = v.crm_placements()
+    clientes = v.clientes()
+    emissoes = v.emissoes(inicio=desde.astimezone(BRT).date().isoformat())
+
+    hoje = agora.astimezone(BRT).date().isoformat()
+    followup = {}
+    for f in v.crm_followups():
+        if (f.get("status") or "").lower() in FOLLOWUP_FEITO or not f.get("followup_date"):
+            continue
+        d = str(f["followup_date"])[:10]
+        atual = followup.get(f["quote_id"])
+        if atual is None or d < atual:
+            followup[f["quote_id"]] = d
+
+    cards, mov = {}, {"aprovados": [], "perdidos": [], "cards_novos": [], "emissoes": []}
+    for p in placements:
+        funil = funis.get(p.get("funnel_id"))
+        q = cotacoes.get(p["quote_id"])
+        if funil not in FUNIS_VENDA or not q:
+            continue
+        col = p["column_key"]
+        entrou = _ts(p.get("stage_entered_at")) or _ts(p.get("created_at"))
+        resumo = {"id": q["id"][:8], "cliente": _primeiro(q.get("client_name")),
+                  "titulo": q.get("title"), "valor": q.get("total_value"),
+                  "responsavel": _primeiro(q.get("responsible_name")) if q.get("responsible_name") else None}
+        if entrou and entrou >= desde and col == "ganho":
+            mov["aprovados"].append(resumo)
+        if entrou and entrou >= desde and col == "perdido":
+            mov["perdidos"].append(resumo)
+        criado = _ts(p.get("created_at"))
+        if funil == "Funil Comercial" and criado and criado >= desde:
+            mov["cards_novos"].append(resumo)
+        if col in FINAIS or (col == "perdido_recente" and (not entrou or (agora - entrou).days > 15)):
+            continue
+        fu = followup.get(q["id"])
+        cards[q["id"]] = dict(resumo, client_id=q.get("client_id"), funil=funil,
+                              coluna=titulos.get((p["funnel_id"], col), col),
+                              dias_na_coluna=(agora - entrou).days if entrou else None,
+                              ultima_atividade=(q.get("last_activity_at") or "")[:10] or None,
+                              followup=None if not fu else (
+                                  "atrasado desde %s" % fu if fu < hoje else
+                                  "hoje" if fu == hoje else "agendado %s" % fu))
+
+    perfis = {p["id"]: _primeiro(p.get("full_name")) for p in v.equipe_perfis()}
+    for e in emissoes:
+        if g._venda_real(e):
+            mov["emissoes"].append({"data": e.get("emission_date"), "venda": e.get("sale_value"),
+                                    "lucro": e.get("profit"), "emissor": perfis.get(e.get("emissor_id"))})
+
+    fone_cliente = {}
+    for c in clientes:
+        f = _fone(c.get("phone"))
+        if f:
+            fone_cliente[f] = c["id"]
+    return cards, mov, fone_cliente, situacao_dos_cards(placements, funis)
+
+
+# --- chat ------------------------------------------------------------
+
+def followup_da_luna(lead, max_tentativas):
+    """Linha de `proactive_leads` (status active) -> o que a Luna vai fazer e quando."""
+    motivo = (lead.get("last_reason") or "").strip()
+    quem = ("cliente pediu" if lead.get("next_contact_asked_by_customer") and "atendente" not in motivo
+            else "atendente agendou" if "atendente" in motivo else "Luna decidiu")
+    prox = _ts(lead.get("next_contact_at"))
+    return {"proximo_contato": prox.astimezone(BRT).strftime("%d/%m %H:%M") if prox else None,
+            "tentativa": "%d de %s" % ((lead.get("attempts") or 0) + 1, max_tentativas or "?"),
+            "quem_agendou": quem, "motivo": motivo[:160]}
+
+
+def metricas_time(msgs_por_conv, nomes):
+    """Por quem respondeu: mensagens enviadas e tempo ate responder o cliente
+    (do 1o 'in' sem resposta ate o 1o 'out' seguinte). Inclui madrugada -
+    e indicio, nao cronometro."""
+    acc = defaultdict(lambda: [0, 0, 0.0])
+    for ms in msgs_por_conv.values():
+        pendente = None
+        for m in ms:
+            p = _papel(m, nomes)
+            if p in ("NOTA", "AUTOMACAO"):
+                continue
+            t = _ts(m.get("created_at"))
+            if p == "CLIENTE":
+                pendente = pendente or t
+                continue
+            a = acc[p]
+            a[0] += 1
+            if pendente and t:
+                a[1] += 1
+                a[2] += (t - pendente).total_seconds() / 60
+                pendente = None
+    return {k: {"msgs_enviadas": a[0], "respostas": a[1],
+                "resposta_media_min": round(a[2] / a[1]) if a[1] else None} for k, a in acc.items()}
+
+
+def coletar_chat(agora, desde, cards, fone_cliente):
+    vc = VollyChat(config)
+    nomes = {m["user_id"]: _primeiro(m.get("display_name")) if m.get("display_name")
+             else APELIDOS.get(m["user_id"][:8], "membro " + m["user_id"][:4]) for m in vc.memberships()}
+    janela = (agora - dt.timedelta(hours=HORAS_CHAT)).isoformat()
+    convs = [c for c in vc.conversas(so_abertas=False, desde=janela)
+             if not (c.get("contacts") or {}).get("is_group")
+             and not any(t.lower() in TAGS_FORA for t in _tags(c))]
+    msgs = defaultdict(list)
+    for m in vc.mensagens_das_conversas([c["id"] for c in convs], desde=janela):
+        if not m.get("deleted_at"):
+            msgs[m["conversation_id"]].append(m)
+    for k, ms in list(msgs.items()):
+        ms.sort(key=lambda m: m["created_at"])
+        if any((m.get("body") or "").startswith(AVISO_INTERNO) for m in ms):
+            del msgs[k]
+
+    card_do_cliente = {}
+    for cid, c in cards.items():
+        card_do_cliente.setdefault(c.get("client_id"), cid)
+
+    # Follow-ups que a Luna ja tem agendados: o time nao deve repetir o mesmo toque.
+    org = {"organization_id": "eq." + config.chat_organization_id}
+    try:
+        max_tent = ((revisao_luna.baixar_config(vc).get("proactive") or {}).get("maxAttempts"))
+    except Exception:
+        max_tent = None
+    leads = vc._buscar_tabela("proactive_leads", {"select": "*", **org, "status": "eq.active"})
+    luna = {l["conversation_id"]: followup_da_luna(l, max_tent) for l in leads}
+    enviados = vc._buscar_tabela("proactive_lead_events", {"select": "id", **org, "kind": "eq.sent",
+                                                           "occurred_at": "gte." + desde.isoformat()})
+    contato_de = {c["id"]: c.get("contacts") or {} for c in convs}
+    faltam = [l["contact_id"] for l in leads if l["conversation_id"] not in contato_de and l.get("contact_id")]
+    extra = {x["id"]: x for x in vc._buscar_tabela("contacts", {
+        "select": "id,name,custom_name,phone", "id": "in.(%s)" % ",".join(faltam)})} if faltam else {}
+    agenda_luna = []
+    for l in leads:
+        ct = contato_de.get(l["conversation_id"]) or extra.get(l.get("contact_id")) or {}
+        cid = card_do_cliente.get(fone_cliente.get(_fone(ct.get("phone"))))
+        if cid:
+            cards[cid]["followup_da_luna"] = luna[l["conversation_id"]]
+        agenda_luna.append(dict(luna[l["conversation_id"]], contato=_primeiro(ct.get("custom_name") or ct.get("name")),
+                                card=cid[:8] if cid else None))
+    agenda_luna.sort(key=lambda x: x["proximo_contato"] or "")
+
+    sem_card, esperando = [], []
+    for c in convs:
+        ms = msgs.get(c["id"]) or []
+        if not ms:
+            continue
+        contato = c.get("contacts") or {}
+        nome = _primeiro(contato.get("custom_name") or contato.get("name"))
+        texto = ["%s %s: %s" % (_ts(m["created_at"]).astimezone(BRT).strftime("%d/%m %H:%M"), _papel(m, nomes),
+                                (m.get("body") or "[%s]" % (m.get("media_type") or "mídia"))[:280])
+                 for m in ms[-MSGS_POR_CONVERSA:]]
+        cid = card_do_cliente.get(fone_cliente.get(_fone(contato.get("phone"))))
+        if cid:
+            cards[cid]["conversa"] = texto
+        elif any(_papel(m, nomes) == "CLIENTE" for m in ms):
+            sem_card.append({"contato": nome, "etiquetas": _tags(c), "conversa": texto,
+                             "followup_da_luna": luna.get(c["id"])})
+        reais = [m for m in ms if _papel(m, nomes) not in ("NOTA", "AUTOMACAO")]  # automacao nao e resposta
+        ultima = reais[-1] if reais else None
+        if ultima and ultima.get("direction") == "in":
+            h = _horas(_ts(ultima["created_at"]), agora)
+            if h is not None and h >= 0.5:
+                quem = [_papel(m, nomes) for m in reais if _papel(m, nomes).startswith("EQUIPE")]
+                esperando.append({"contato": nome, "card": cid[:8] if cid else None, "horas_esperando": h,
+                                  "ultimo_do_time": quem[-1] if quem else None,
+                                  "luna_retoma_em": (luna.get(c["id"]) or {}).get("proximo_contato")})
+    esperando.sort(key=lambda x: -x["horas_esperando"])
+    return sem_card, esperando, metricas_time(msgs, nomes), agenda_luna, len(enviados)
+
+
+# --- autoavaliacao ---------------------------------------------------
+
+def conferir_previsoes(linhas, situacao):
+    """Ultima previsao de cada card na semana x o que o CRM diz hoje."""
+    ultima = {}
+    for l in sorted(linhas, key=lambda l: l["criado_em"]):
+        for p in l.get("previsoes") or []:
+            ultima[p["quote_id"]] = dict(p, previsto_em=l["criado_em"][:10])
+    itens = [dict(p, hoje=situacao.get(q, "não achei no CRM")) for q, p in ultima.items()]
+    placar = {}
+    for faixa, cond in (("chance_70_ou_mais", lambda c: c >= 70), ("chance_abaixo_70", lambda c: c < 70)):
+        g = [i for i in itens if cond(i["chance_pct"])]
+        placar[faixa] = {"n": len(g), "fecharam": sum(i["hoje"] == "fechou" for i in g),
+                         "perderam": sum(i["hoje"] == "perdeu" for i in g)}
+    return {"placar": placar, "itens": itens}
+
+
+# --- IA ---------------------------------------------------------------
+
+SCHEMA = {
+    "type": "object", "additionalProperties": False,
+    "required": ["mensagem", "previsoes", "aprendizados"],
+    "properties": {
+        "mensagem": {"type": "string"},
+        "previsoes": {"type": "array", "items": {
+            "type": "object", "additionalProperties": False,
+            "required": ["quote_id", "cliente", "chance_pct", "motivo"],
+            "properties": {"quote_id": {"type": "string"}, "cliente": {"type": "string"},
+                           "chance_pct": {"type": "integer"}, "motivo": {"type": "string"}}}},
+        "aprendizados": {"type": "string"},
+    },
+}
+
+
+def pensar(dados, turno, semanal, aprendizados, agora):
+    sistema = open(PLAYBOOK, encoding="utf-8").read()
+    if aprendizados:
+        sistema += "\n\n## Seus aprendizados das semanas anteriores\n" + aprendizados
+    rodada = {"manha": "Briefing da manhã (08h)", "noite": "Resumo do fim do dia (18h)"}[turno]
+    pedido = (
+        "Rodada: %s%s. Agora: %s (Brasília).\n"
+        "Escreva a mensagem do grupo no formato desta rodada. Em `previsoes`, liste todo lead que você "
+        "chamou de quente ou quase lá, com o `id` do card e a chance em %%. `aprendizados`: vazio, "
+        "exceto na rodada semanal.\n\nDADOS:\n%s" % (
+            rodada, " + rodada semanal" if semanal else "",
+            agora.astimezone(BRT).strftime("%A %d/%m/%Y %H:%M"),
+            json.dumps(dados, ensure_ascii=False, default=str)))
+    corpo = json.dumps({
+        "model": os.environ.get("OPENAI_MODEL_GESTOR") or os.environ.get("OPENAI_MODEL") or "gpt-6-luna",
+        "messages": [{"role": "system", "content": sistema}, {"role": "user", "content": pedido}],
+        "response_format": {"type": "json_schema",
+                            "json_schema": {"name": "gestor", "strict": True, "schema": SCHEMA}},
+    }).encode()
+    req = urllib.request.Request(
+        "https://api.openai.com/v1/chat/completions", data=corpo,
+        headers={"Authorization": "Bearer " + config.openai_key,
+                 "Content-Type": "application/json"})
+    with urllib.request.urlopen(req, timeout=240) as r:
+        return json.loads(json.loads(r.read().decode())["choices"][0]["message"]["content"])
+
+
+def validar(saida, ids_validos):
+    """Saida da IA e dado nao confiavel: previsao so de card que existe,
+    chance entre 0 e 100, mensagem nao vazia e no tamanho do WhatsApp."""
+    msg = (saida.get("mensagem") or "").strip()
+    if not msg:
+        raise ValueError("IA devolveu mensagem vazia")
+    prev = [dict(p, chance_pct=max(0, min(100, int(p["chance_pct"]))))
+            for p in saida.get("previsoes") or [] if p.get("quote_id") in ids_validos]
+    return msg[:3800], prev, (saida.get("aprendizados") or "").strip()
+
+
+# --- entrega e historico ---------------------------------------------
+
+def entregar(texto):
+    """WhatsApp do time pelo OpenWA quando configurado; senao (ou se falhar) Telegram."""
+    url, sessao, chave, grupo = (os.environ.get(k, "") for k in (
+        "OPENWA_URL", "OPENWA_SESSION_ID", "OPENWA_API_KEY", "WHATSAPP_GRUPO_TIME"))
+    aviso = ""
+    if url and sessao and chave and grupo:
+        req = urllib.request.Request(
+            "%s/api/sessions/%s/messages/send-text" % (url.rstrip("/"), sessao),
+            data=json.dumps({"chatId": grupo, "text": texto}).encode(),
+            headers={"content-type": "application/json", "x-api-key": chave})
+        try:
+            urllib.request.urlopen(req, timeout=30).read()
+            return "whatsapp", None
+        except Exception as e:
+            aviso = "⚠️ WhatsApp falhou (%s), enviado aqui.\n\n" % str(e)[:120]
+    tg = html.escape(aviso + texto)
+    tg = re.sub(r"\*([^*\n]+)\*", r"<b>\1</b>", tg)
+    ok, erro = alertas.enviar_telegram(config.telegram_token, config.telegram_chat, tg)
+    return ("telegram" if ok else None), erro
+
+
+def historico():
+    try:
+        return supabase_rest.select(config.supabase_web_url, config.supabase_web_service_key, TABELA,
+                                    {"select": "criado_em,turno,semanal,previsoes,aprendizados",
+                                     "order": "criado_em.desc", "limit": "40"})
+    except Exception as e:
+        print("aviso: sem historico (%s) - segue como primeira rodada" % str(e)[:120])
+        return []
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--turno", choices=("manha", "noite"), help="padrao: pela hora de Brasilia")
+    ap.add_argument("--semanal", action="store_true", help="forca a autoavaliacao (padrao: sabado a noite)")
+    ap.add_argument("--plano", action="store_true", help="chama a IA e imprime, sem enviar nem gravar")
+    ap.add_argument("--dados", action="store_true", help="so imprime o JSON coletado, sem IA")
+    a = ap.parse_args()
+
+    agora = dt.datetime.now(dt.timezone.utc)
+    local = agora.astimezone(BRT)
+    turno = a.turno or ("manha" if local.hour < 13 else "noite")
+    semanal = a.semanal or (turno == "noite" and local.weekday() == 5)
+
+    hist = historico()
+    ultima = _ts(hist[0]["criado_em"]) if hist else None
+    desde = max(ultima, agora - dt.timedelta(hours=72)) if ultima else agora - dt.timedelta(hours=24)
+    aprendizados = next((h["aprendizados"] for h in hist if h.get("aprendizados")), "")
+
+    cards, mov, fone_cliente, situacao = coletar_crm(agora, desde)
+    try:
+        sem_card, esperando, time, agenda_luna, luna_enviados = coletar_chat(agora, desde, cards, fone_cliente)
+    except ErroVollyChat as e:
+        print("aviso: VollyChat indisponivel (%s) - segue so com o CRM" % e)
+        sem_card, esperando, time = [], [], {"aviso": "VollyChat indisponível nesta rodada"}
+        agenda_luna, luna_enviados = None, None
+    mov["followups_enviados_pela_luna"] = luna_enviados
+
+    dados = {"movimento_desde": desde.astimezone(BRT).strftime("%d/%m %H:%M"), "movimento": mov,
+             "esperando_resposta": esperando,
+             "cards": [{k: v for k, v in c.items() if k != "client_id"} for c in cards.values()],
+             "conversas_sem_card": sem_card, "followups_agendados_da_luna": agenda_luna, "time": time}
+    if semanal:
+        semana = [h for h in hist if _ts(h["criado_em"]) >= agora - dt.timedelta(days=7)]
+        dados["previsoes_anteriores"] = conferir_previsoes(semana, situacao)
+    numeros = {"cards_abertos": len(cards), "esperando": len(esperando), "sem_card": len(sem_card),
+               "aprovados": len(mov["aprovados"]), "perdidos": len(mov["perdidos"]),
+               "cards_novos": len(mov["cards_novos"]), "emissoes": len(mov["emissoes"]),
+               "luna_agendados": len(agenda_luna or []), "luna_enviados": luna_enviados}
+    print("turno=%s semanal=%s desde=%s %s" % (turno, semanal, desde.isoformat()[:16], numeros))
+
+    if a.dados:
+        if not NO_ACTIONS:
+            print(json.dumps(dados, ensure_ascii=False, indent=1, default=str))
+        return
+
+    mensagem, previsoes, novos_aprendizados = validar(
+        pensar(dados, turno, semanal, aprendizados, agora), {c["id"] for c in cards.values()})
+    if not NO_ACTIONS:  # repo do Actions e publico: mensagem tem nome de cliente
+        print("\n" + mensagem + "\n\nprevisoes: " + json.dumps(previsoes, ensure_ascii=False))
+        if novos_aprendizados:
+            print("\naprendizados:\n" + novos_aprendizados)
+    if a.plano:
+        print("--plano: nada enviado, nada gravado.")
+        return
+
+    canal, erro = entregar(mensagem)
+    print("entrega:", canal or "FALHOU (%s)" % erro)
+    try:
+        supabase_rest.inserir(config.supabase_web_url, config.supabase_web_service_key, TABELA, {
+            "turno": turno, "semanal": semanal, "mensagem": mensagem, "previsoes": previsoes,
+            "aprendizados": novos_aprendizados if semanal and novos_aprendizados else None,
+            "canal": canal, "numeros": numeros})
+    except Exception as e:
+        print("aviso: nao gravou o historico (%s)" % str(e)[:200])
+    if not canal:
+        sys.exit(1)
+
+
+if __name__ == "__main__":
+    main()
