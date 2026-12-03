@@ -373,6 +373,10 @@ def validar(saida, ids_validos):
 
 # --- entrega e historico ---------------------------------------------
 
+class EntregaFalhouError(Exception):
+    pass
+
+
 def entregar(texto):
     """WhatsApp do time pelo OpenWA quando configurado; senao (ou se falhar) Telegram."""
     url, sessao, chave, grupo = (os.environ.get(k, "") for k in (
@@ -468,8 +472,8 @@ def main():
             "canal": canal, "numeros": numeros})
     except Exception as e:
         print("aviso: nao gravou o historico (%s)" % str(e)[:200])
-    if not canal:
-        sys.exit(1)
+    if not canal:  # excecao com nome: o log publico (LOG_SEGURO) mostra o tipo, sys.exit sairia mudo
+        raise EntregaFalhouError(erro)
 
 
 if __name__ == "__main__":

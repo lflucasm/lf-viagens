@@ -35,6 +35,13 @@ PADROES = {
     # sem default; listada pra variavel de ambiente (GitHub Actions) valer.
     "OPENAI_API_KEY": "",
     "GESTOR_APELIDOS": "",
+    # So quem esta em PADROES aceita variavel de ambiente: sem isto o gestor
+    # (le pelo config, nao por os.environ) rodava no Actions sem banco nem Telegram.
+    "SUPABASE_WEB_URL": "",
+    "SUPABASE_WEB_SERVICE_KEY": "",
+    "TELEGRAM_TOKEN": "",
+    "TELEGRAM_CHAT_ID": "",
+    "CHAT_REFRESH_TOKEN": "",
 }
 
 
