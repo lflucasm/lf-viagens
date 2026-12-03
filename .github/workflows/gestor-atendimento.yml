@@ -40,6 +40,9 @@ jobs:
 
       - name: Gerar e entregar
         env:
+          # src/sitecustomize.py: limpa \n dos secrets e cala o log (repo publico)
+          PYTHONPATH: src
+          LOG_SEGURO: "1"
           MILHASFLOW_EMAIL: ${{ secrets.MILHASFLOW_EMAIL }}
           MILHASFLOW_SENHA: ${{ secrets.MILHASFLOW_SENHA }}
           MILHASFLOW_ANON_KEY: ${{ secrets.MILHASFLOW_ANON_KEY }}
