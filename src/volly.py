@@ -246,8 +246,12 @@ class Volly(object):
                          "id,funnel_id,title,status,client_id,client_name,"
                          "responsible_id,responsible_name,total_value,"
                          "total_cost,profit,tags,sale_date,last_activity_at,"
-                         "created_at,emission_id,flights", filtros,
+                         "created_at,emission_id,flights,lost_at,lost_reason_id,"
+                         "lost_reason_note", filtros,
                          ordem="last_activity_at.desc")
+
+    def crm_motivos_perda(self):
+        return self._tab("crm_lost_reasons", "id,label")
 
     def crm_placements(self, funil_id=None):
         filtros = {"deleted_at": "is.null"}

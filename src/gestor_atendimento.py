@@ -58,6 +58,10 @@ APELIDOS = dict(x.split("=", 1) for x in (config.gestor_apelidos or "").split(",
 # Primeiros nomes de quem saiu da equipe (GESTOR_EX_EQUIPE, separados por virgula; fora do
 # codigo pelo mesmo motivo): nao recebem bloco nem tarefa, e os cards deles ficam sem dono.
 EX_EQUIPE = {x.strip().lower() for x in (config.gestor_ex_equipe or "").split(",") if x.strip()}
+# Quem pode receber cliente (GESTOR_ATENDENTES, "Nome,Nome"; o dono nao assume atendimento, entao fica de fora).
+# So eles entram no equilibrio de carga e nas sugestoes de "quem assume". Vazio = sem equilibrio.
+ATENDENTES = [x.strip() for x in (config.gestor_atendentes or "").split(",") if x.strip()]
+COLUNAS_MOVEIS = ("Follow-Up", "Monitoramento", "Recuperação", "Perdido Recente")
 # Avisos que a Volly manda pro celular do proprio time: conversa com isso nao e de cliente.
 AVISO_INTERNO = ("🎯 *Novo lead no CRM*", "⏰ *Cliente esperando resposta")
 
@@ -130,6 +134,36 @@ def situacao_dos_cards(placements, funis):
     return out
 
 
+def _acionavel(c):
+    """Card que vira tarefa no briefing: Perdido Recente so conta com follow-up vencido ou de hoje."""
+    return c["coluna"] != "Perdido Recente" or (c.get("followup") or "").startswith(("atrasado", "hoje"))
+
+
+def equilibrar(cards, atendentes):
+    """SUGERE passar cards parados (follow-up, monitoramento, recuperacao) de quem tem mais tarefas para quem
+    tem menos, ate a diferenca ser de 1. So marca `puxar_por` no card: o responsavel segue o do CRM e o
+    agente nunca muda nada la (quem concordar puxa o card e troca o responsavel no CRM).
+    Cotacao, proposta e emissao ficam com quem tem o contexto. Deterministico: o mais antigo na coluna
+    primeiro. Devolve [{"de","para","qtd"}]."""
+    pool = [a for a in atendentes if a.lower() not in EX_EQUIPE]
+    if len(pool) < 2:
+        return []
+    carga = {a: [c for c in cards.values() if c.get("responsavel") == a and _acionavel(c)] for a in pool}
+    feitos = defaultdict(int)
+    while True:
+        maior = max(pool, key=lambda a: len(carga[a]))
+        menor = min(pool, key=lambda a: len(carga[a]))
+        moveis = [c for c in carga[maior] if c["coluna"] in COLUNAS_MOVEIS]
+        if len(carga[maior]) - len(carga[menor]) <= 1 or not moveis:
+            break
+        c = max(moveis, key=lambda x: x.get("dias_na_coluna") or 0)
+        carga[maior].remove(c)
+        carga[menor].append(c)
+        c["puxar_por"] = menor
+        feitos[(maior, menor)] += 1
+    return [{"de": de, "para": para, "qtd": q} for (de, para), q in feitos.items()]
+
+
 def coletar_crm(agora, desde):
     v = Volly()
     funis = {f["id"]: f["name"] for f in v.crm_funis()}
@@ -138,6 +172,7 @@ def coletar_crm(agora, desde):
     placements = v.crm_placements()
     clientes = v.clientes()
     emissoes = v.emissoes(inicio=desde.astimezone(BRT).date().isoformat())
+    motivos = {m["id"]: m["label"] for m in v.crm_motivos_perda()}
 
     hoje = agora.astimezone(BRT).date().isoformat()
     followup = {}
@@ -164,7 +199,8 @@ def coletar_crm(agora, desde):
         if entrou and entrou >= desde and col == "ganho":
             mov["aprovados"].append(resumo)
         if entrou and entrou >= desde and col == "perdido":
-            mov["perdidos"].append(resumo)
+            mov["perdidos"].append(dict(resumo, motivo=motivos.get(q.get("lost_reason_id")),
+                                        obs=(q.get("lost_reason_note") or None)))
         criado = _ts(p.get("created_at"))
         if funil == "Funil Comercial" and criado and criado >= desde:
             mov["cards_novos"].append(resumo)
@@ -366,6 +402,40 @@ def pensar(dados, turno, semanal, aprendizados, agora):
         return json.loads(json.loads(r.read().decode())["choices"][0]["message"]["content"])
 
 
+CABECALHOS = ("🤝", "1️⃣", "2️⃣", "3️⃣", "4️⃣", "5️⃣", "🌅", "🌤️", "➕", "👥", "🤖", "👤", "📊", "⏱️", "🎯", "🌙", "👏", "💡", "🧭")
+
+
+def arrumar_espacos(msg):
+    """Formato fixo, sem depender da IA: uma linha em branco entre clientes e antes de cada
+    titulo de secao (menos logo abaixo do titulo da pessoa), e sem ' · ' nem ponto solto no fim da linha; secoes numeradas 1, 2, 3 por pessoa."""
+    saida, n = [], 0
+    for linha in re.sub(r"[ \t]*[·.][ \t]*$", "", msg, flags=re.M).split("\n"):
+        linha = linha.rstrip()
+        if not linha:
+            continue
+        if linha.startswith("👤"):
+            n = 0
+        elif re.match(r"[1-5]\ufe0f\u20e3", linha):  # numeracao 1, 2, 3 sempre seguida, mesmo sem secao no meio
+            n += 1
+            linha = "%d\ufe0f\u20e3%s" % (n, linha[3:])
+        ant = saida[-1] if saida else ""
+        if ant and ((linha.startswith("• ") and ant.startswith("• "))
+                    or linha.startswith("👤")
+                    or (linha.startswith(CABECALHOS) and not ant.startswith(("👤", "🌅", "🌤️")))):
+            saida.append("")
+        saida.append(linha)
+    return "\n".join(saida)
+
+
+def linha_equilibrio(msg, sugestoes):
+    """Aviso da sugestao de equilibrio, escrito pelo codigo (a IA esquecia): vai antes de 'Sem dono'/'Luna' ou no fim."""
+    quem = "; ".join("%s está com mais cards: %s, puxe %d para você" % (r["de"], r["para"], r["qtd"]) for r in sugestoes)
+    linha = '🤝 *Sugestão para equilibrar a fila*: %s (os cards estão no bloco "Puxar" de quem vai receber). Quem puxar troca o responsável no CRM; o agente não muda nada lá' % quem
+    linhas = msg.split("\n")
+    pos = next((i for i, l in enumerate(linhas) if l.startswith(("👥", "🤖"))), len(linhas))
+    return arrumar_espacos("\n".join(linhas[:pos] + [linha] + linhas[pos:]))
+
+
 def validar(saida, ids_validos):
     """Saida da IA e dado nao confiavel: previsao so de card que existe,
     chance entre 0 e 100, mensagem nao vazia e no tamanho do WhatsApp."""
@@ -374,7 +444,7 @@ def validar(saida, ids_validos):
         raise ValueError("IA devolveu mensagem vazia")
     prev = [dict(p, chance_pct=max(0, min(100, int(p["chance_pct"]))))
             for p in saida.get("previsoes") or [] if p.get("quote_id") in ids_validos]
-    return msg[:3800], prev, (saida.get("aprendizados") or "").strip()
+    return arrumar_espacos(msg)[:3800], prev, (saida.get("aprendizados") or "").strip()
 
 
 # --- entrega e historico ---------------------------------------------
@@ -433,6 +503,7 @@ def main():
     aprendizados = next((h["aprendizados"] for h in hist if h.get("aprendizados")), "")
 
     cards, mov, fone_cliente, situacao = coletar_crm(agora, desde)
+    sugestoes_puxar = equilibrar(cards, ATENDENTES)
     try:
         sem_card, esperando, time, agenda_luna, luna_enviados = coletar_chat(agora, desde, cards, fone_cliente)
     except (ErroVollyChat, OSError) as e:  # OSError: timeout/conexao derrubada
@@ -448,6 +519,18 @@ def main():
     if semanal:
         semana = [h for h in hist if _ts(h["criado_em"]) >= agora - dt.timedelta(days=7)]
         dados["previsoes_anteriores"] = conferir_previsoes(semana, situacao)
+    tarefas = defaultdict(int)  # conferencia para a IA: itens do bloco + fila tem que fechar com isto
+    for c in cards.values():
+        if c.get("responsavel") and _acionavel(c):
+            tarefas[c.get("puxar_por") or c["responsavel"]] += 1  # card sugerido conta para quem vai puxar
+    dados["tarefas_por_pessoa"] = dict(tarefas)
+    dados["atendentes"] = ATENDENTES
+    dados["sugestao_de_puxar"] = sugestoes_puxar
+    em_jogo = defaultdict(float)  # a soma sai do codigo: a IA somando de cabeca erra e varia entre rodadas
+    for c in cards.values():
+        if c["funil"] == "Funil Comercial" and c.get("responsavel") and c.get("valor"):
+            em_jogo[c["responsavel"]] += float(c["valor"])
+    dados["em_jogo_por_pessoa"] = {k: round(v) for k, v in em_jogo.items()}
     numeros = {"cards_abertos": len(cards), "esperando": len(esperando), "sem_card": len(sem_card),
                "aprovados": len(mov["aprovados"]), "perdidos": len(mov["perdidos"]),
                "cards_novos": len(mov["cards_novos"]), "emissoes": len(mov["emissoes"]),
@@ -461,6 +544,8 @@ def main():
 
     mensagem, previsoes, novos_aprendizados = validar(
         pensar(dados, turno, semanal, aprendizados, agora), {c["id"] for c in cards.values()})
+    if turno == "manha" and sugestoes_puxar:
+        mensagem = linha_equilibrio(mensagem, sugestoes_puxar)
     if not NO_ACTIONS:  # repo do Actions e publico: mensagem tem nome de cliente
         print("\n" + mensagem + "\n\nprevisoes: " + json.dumps(previsoes, ensure_ascii=False))
         if novos_aprendizados:
