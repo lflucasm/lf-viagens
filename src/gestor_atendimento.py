@@ -1,4 +1,4 @@
-"""Gestor de atendimento: briefing das 08h e resumo das 18h (seg-sab) pro time.
+"""Gestor de atendimento: briefing das 08h, checagem das 13h30 (sem IA) e resumo das 20h30 (seg-sab) pro time.
 
 Le o CRM da Volly (src/volly.py) e o VollyChat (src/volly_chat.py), monta uma
 ficha por lead aberto (coluna, dias parado, follow-up, conversa recente),
@@ -7,7 +7,7 @@ entrega a mensagem pronta no grupo do time no WhatsApp (OpenWA) - ou no
 Telegram, enquanto o OpenWA nao esta no ar.
 
 Cada rodada fica em `gestor_atendimento` (Supabase do painel). No sabado as
-18h a rodada e "semanal": as previsoes de lead quente da semana sao
+20h30 a rodada e "semanal": as previsoes de lead quente da semana sao
 conferidas contra o que aconteceu no CRM, e a IA reescreve os `aprendizados`
 que entram em todas as rodadas seguintes. E assim que o agente evolui.
 
@@ -210,6 +210,7 @@ def coletar_crm(agora, desde):
         cards[q["id"]] = dict(resumo, client_id=q.get("client_id"), funil=funil,
                               coluna=titulos.get((p["funnel_id"], col), col),
                               dias_na_coluna=(agora - entrou).days if entrou else None,
+                              horas_na_coluna=int((agora - entrou).total_seconds() // 3600) if entrou else None,
                               ultima_atividade=(q.get("last_activity_at") or "")[:10] or None,
                               followup=None if not fu else (
                                   "atrasado desde %s" % fu if fu < hoje else
@@ -379,7 +380,7 @@ def pensar(dados, turno, semanal, aprendizados, agora):
     sistema = open(PLAYBOOK, encoding="utf-8").read()
     if aprendizados:
         sistema += "\n\n## Seus aprendizados das semanas anteriores\n" + aprendizados
-    rodada = {"manha": "Briefing da manhã (08h)", "noite": "Resumo do fim do dia (18h)"}[turno]
+    rodada = {"manha": "Briefing da manhã (08h)", "noite": "Resumo do fim do dia (20h30)"}[turno]
     pedido = (
         "Rodada: %s%s. Agora: %s (Brasília).\n"
         "Escreva a mensagem do grupo no formato desta rodada. Em `previsoes`, liste todo lead que você "
@@ -402,7 +403,7 @@ def pensar(dados, turno, semanal, aprendizados, agora):
         return json.loads(json.loads(r.read().decode())["choices"][0]["message"]["content"])
 
 
-CABECALHOS = ("🤝", "1️⃣", "2️⃣", "3️⃣", "4️⃣", "5️⃣", "🌅", "🌤️", "➕", "👥", "🤖", "👤", "📊", "⏱️", "🎯", "🌙", "👏", "💡", "🧭")
+CABECALHOS = ("⚡", "🤝", "1️⃣", "2️⃣", "3️⃣", "4️⃣", "5️⃣", "🌅", "🌤️", "➕", "👥", "🤖", "👤", "📊", "⏱️", "🎯", "🌙", "👏", "💡", "🧭")
 
 
 def arrumar_espacos(msg):
@@ -425,6 +426,60 @@ def arrumar_espacos(msg):
             saida.append("")
         saida.append(linha)
     return "\n".join(saida)
+
+
+ESPERA_NOVA_H, ESPERA_H, TETO_H, ITENS_POR_PESSOA = 2, 3, 48, 6
+
+
+def checagem_meio(cards, esperando):
+    """Checagem do meio-dia, sem IA: cotacao nova sem atendimento ha mais de 2h e cliente esperando resposta
+    ha mais de 3h, por atendente, do mais antigo para o mais novo. Nada esperando = None (nao manda nada).
+    Dono: responsavel do card; sem card, quem falou por ultimo se for atendente; senao 'Sem dono'."""
+    por_id = {c["id"]: c for c in cards.values()}
+    itens, vistos = defaultdict(list), set()
+
+    def dono(card, quem):
+        nome = (card or {}).get("responsavel")
+        if not nome and (quem or "").startswith("EQUIPE("):
+            nome = quem[7:-1]
+        # so atendente recebe a tarefa (o dono do negocio e ex-equipe ficam de fora); o resto vai para "Sem dono"
+        return nome if nome and nome not in ("celular", "ex-membro") and (not ATENDENTES or nome in ATENDENTES) else None
+
+    for e in esperando:
+        if not ESPERA_H <= e["horas_esperando"] <= TETO_H:  # acima do teto ja e caso de follow-up, vai no briefing
+            continue
+        card = por_id.get(e.get("card"))
+        if card:
+            vistos.add(card["id"])
+        itens[dono(card, e.get("ultimo_do_time"))].append((
+            e["horas_esperando"], _primeiro(e.get("contato")),
+            (card or {}).get("titulo") or "sem card no CRM", "esperando resposta"))
+    for c in cards.values():
+        h = c.get("horas_na_coluna")
+        if c["coluna"] == "Aguardando Atendimento" and c["id"] not in vistos and h is not None \
+                and ESPERA_NOVA_H <= h <= TETO_H:
+            itens[c.get("responsavel")].append((h, c["cliente"], c.get("titulo") or "cotação nova", "cotação nova sem atendimento"))
+    if not itens:
+        return None
+
+    def bloco(pessoa, lista):
+        lista = sorted(lista, key=lambda x: -x[0])
+        unicos, nomes = [], set()  # o mesmo cliente com 2 cards/conversas aparece 1 vez (a espera mais longa)
+        for it in lista:
+            if it[1].lower() not in nomes:
+                nomes.add(it[1].lower())
+                unicos.append(it)
+        acao = " → alguém do time assume" if pessoa is None else ""
+        linhas = ["• *%s* (%s) · %s há %dh%s" % (n, a, t, h, acao) for h, n, a, t in unicos[:ITENS_POR_PESSOA]]
+        if len(unicos) > ITENS_POR_PESSOA:
+            linhas.append("➕ %d na fila: %s" % (len(unicos) - ITENS_POR_PESSOA,
+                                                ", ".join(x[1] for x in unicos[ITENS_POR_PESSOA:])))
+        return ["👤 *%s*" % pessoa if pessoa else "👥 *Sem dono*"] + linhas
+
+    texto = ["⚡ *Checagem das 13h30*: cliente esperando é venda esfriando, responda agora"]
+    for pessoa, lista in sorted(itens.items(), key=lambda kv: (kv[0] is None, -len(kv[1]))):
+        texto += bloco(pessoa, lista)
+    return arrumar_espacos("\n".join(texto))
 
 
 def linha_equilibrio(msg, sugestoes):
@@ -486,7 +541,7 @@ def historico():
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--turno", choices=("manha", "noite"), help="padrao: pela hora de Brasilia")
+    ap.add_argument("--turno", choices=("manha", "meio", "noite"), help="padrao: pela hora de Brasilia; meio = checagem das 13h30 sem IA")
     ap.add_argument("--semanal", action="store_true", help="forca a autoavaliacao (padrao: sabado a noite)")
     ap.add_argument("--plano", action="store_true", help="chama a IA e imprime, sem enviar nem gravar")
     ap.add_argument("--dados", action="store_true", help="so imprime o JSON coletado, sem IA")
@@ -494,7 +549,7 @@ def main():
 
     agora = dt.datetime.now(dt.timezone.utc)
     local = agora.astimezone(BRT)
-    turno = a.turno or ("manha" if local.hour < 13 else "noite")
+    turno = a.turno or ("manha" if local.hour < 13 else "meio" if local.hour < 17 else "noite")
     semanal = a.semanal or (turno == "noite" and local.weekday() == 5)
 
     hist = historico()
@@ -540,6 +595,22 @@ def main():
     if a.dados:
         if not NO_ACTIONS:
             print(json.dumps(dados, ensure_ascii=False, indent=1, default=str))
+        return
+
+    if turno == "meio":  # sem IA e sem historico: nao gasta OpenAI nem desloca a janela das outras rodadas
+        mensagem = checagem_meio(cards, esperando)
+        if not mensagem:
+            print("checagem: ninguem esperando alem do limite, nada enviado")
+            return
+        if not NO_ACTIONS:
+            print("\n" + mensagem)
+        if a.plano:
+            print("--plano: nada enviado.")
+            return
+        canal, erro = entregar(mensagem)
+        print("entrega:", canal or "FALHOU (%s)" % erro)
+        if not canal:
+            raise EntregaFalhouError(erro)
         return
 
     mensagem, previsoes, novos_aprendizados = validar(

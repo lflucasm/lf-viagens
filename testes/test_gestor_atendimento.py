@@ -97,4 +97,26 @@ assert g.arrumar_espacos("• *A* → x\n🤝 *Puxar*").endswith("\n\n🤝 *Puxa
 r = g.linha_equilibrio("👤 *Y*\n• *a* → b\n👥 *Sem dono*\n• *c* → d", [{"de": "Ana", "para": "Carla", "qtd": 3}])
 assert "\n\n🤝 *Sugestão para equilibrar a fila*: Ana está com mais cards: Carla, puxe 3 para você" in r and r.index("🤝") < r.index("👥")
 
+# checagem do meio-dia: so passa do limite, por dono, sem card vira quem falou por ultimo; vazio = None
+g.ATENDENTES = ["Ana", "Carla"]
+cs = {"1": {"id": "c1", "cliente": "Zé", "coluna": "Aguardando Atendimento", "horas_na_coluna": 5, "titulo": "NAT > SP", "responsavel": "Ana"},
+      "2": {"id": "c2", "cliente": "Li", "coluna": "Aguardando Atendimento", "horas_na_coluna": 1, "titulo": "X", "responsavel": "Ana"},
+      "3": {"id": "c3", "cliente": "Velho", "coluna": "Aguardando Atendimento", "horas_na_coluna": 300, "titulo": "Y", "responsavel": "Ana"}}
+es = [{"contato": "Bia Souza", "card": None, "horas_esperando": 4, "ultimo_do_time": "EQUIPE(Carla)"},
+      {"contato": "Rui", "card": None, "horas_esperando": 6, "ultimo_do_time": "EQUIPE(celular)"},
+      {"contato": "Edu", "card": None, "horas_esperando": 2, "ultimo_do_time": None}]
+m = g.checagem_meio(cs, es)
+assert "👤 *Ana*" in m and "*Zé* (NAT > SP) · cotação nova sem atendimento há 5h" in m
+assert "Li" not in m and "Velho" not in m and "Edu" not in m                       # novo demais, velho demais, espera curta
+assert "👤 *Carla*" in m and "*Bia* (sem card no CRM)" in m                         # primeiro nome, dono = quem falou por ultimo
+assert "👥 *Sem dono*" in m and "*Rui*" in m and "alguém do time assume" in m      # celular nao e dono
+assert g.checagem_meio({}, []) is None
+# dono do negocio nao e atendente -> Sem dono; espera acima de 48h fica para o briefing; mesmo cliente 1 vez
+m2 = g.checagem_meio({"9": {"id": "c9", "cliente": "Nina", "coluna": "Follow-Up", "titulo": "T", "responsavel": "Lucas"}},
+                     [{"contato": "Nina", "card": "c9", "horas_esperando": 10, "ultimo_do_time": "EQUIPE(Lucas)"},
+                      {"contato": "Velha", "card": None, "horas_esperando": 70, "ultimo_do_time": None}])
+assert "👤 *Lucas*" not in m2 and "👥 *Sem dono*" in m2 and "Velha" not in m2
+m3 = g.checagem_meio({"1": cs["1"], "5": {"id": "c5", "cliente": "Zé", "coluna": "Aguardando Atendimento", "horas_na_coluna": 9, "titulo": "Outro", "responsavel": "Ana"}}, [])
+assert m3.count("*Zé*") == 1 and "há 9h" in m3
+
 print("ok")

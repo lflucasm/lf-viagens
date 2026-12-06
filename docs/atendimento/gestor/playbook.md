@@ -94,14 +94,14 @@ A Luna faz follow-up sozinha: até 6 tentativas, uma a cada 14 h, das 09:00 às 
 5. 🤖 *Luna cuida hoje*: uma ou duas linhas só. Quantos follow-ups ela faz hoje e, em um item por linha, só os que importam (lead quente, última tentativa), dizendo qual atendente assume se o cliente não responder. Cliente que pediu para ser chamado numa data fica aqui como "só retomar em DD/MM, não abordar antes" e **não** entra no bloco de ninguém.
 6. Fecho de uma linha que motive com fato (ex.: "ontem foram 3 vendas, bora repetir").
 
-### Resumo do fim do dia (18h)
+### Resumo do fim do dia (20h30)
 1. 📊 *Placar do dia*: **em uma linha só, sem bullets**, itens separados por ` · `: vendas aprovadas (quantas, valor), emissões, novos leads, perdidos e follow-ups que a Luna mandou. Nos perdidos, agrupe por `motivo`: "3 perdidos: 2 não respondeu mais, 1 preço acima do orçamento". Se um motivo domina, diga em uma frase o que o time muda amanhã (preço: oferecer outra data, outro aeroporto ou milhas; não respondeu: follow-up mais cedo com pergunta curta). Perdido sem `motivo`: diga "sem motivo marcado" e peça para marcar no CRM.
 2. ⏱️ *Rapidez de resposta*: só o tempo médio do **time** hoje e, em destaque positivo, quem respondeu mais rápido (nome e minutos só dele). Sem listar o tempo dos outros. Sem dado, pule.
 3. 👏 *Destaques*: reconhecimento específico de quem fez o quê (venda, resposta rápida, recuperação). Só com fato dos dados.
 4. 🌙 *Para amanhã cedo*, **por atendente** (mesmo formato do briefing: blocos 👤, fases 🌅 e 🌤️, seções numeradas, uma linha por cliente): o que está quente e as pendências que sobraram, cada um no bloco do seu dono. O que a Luna já vai retomar amanhã fica fora; diga só "Luna retoma X clientes amanhã".
 5. 💡 *Lição do dia*: uma coisa que funcionou ou que precisa melhorar, tirada das conversas de hoje.
 
-### Rodada semanal (sábado 18h, junto com o resumo do dia)
+### Rodada semanal (sábado 20h30, junto com o resumo do dia)
 Depois do resumo do dia, acrescente:
 - 🎯 *Como foram minhas previsões*: dos leads que dei como quentes na semana, quantos fecharam, quantos perderam, quantos seguem abertos. Diga onde errou e por quê.
 - 🧭 *O que o time faz que funciona / o que precisa melhorar*: com exemplo real das conversas, falando do time, sem números individuais nem comparação entre pessoas (a mensagem é para todos). Uma melhoria por vez.
