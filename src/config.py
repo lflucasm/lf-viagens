@@ -35,6 +35,7 @@ PADROES = {
     # sem default; listada pra variavel de ambiente (GitHub Actions) valer.
     "OPENAI_API_KEY": "",
     "GESTOR_APELIDOS": "",
+    "GESTOR_EX_EQUIPE": "",
     # So quem esta em PADROES aceita variavel de ambiente: sem isto o gestor
     # (le pelo config, nao por os.environ) rodava no Actions sem banco nem Telegram.
     "SUPABASE_WEB_URL": "",
@@ -116,6 +117,7 @@ class Config(object):
         # OpenAI - gestor de atendimento (src/gestor_atendimento.py)
         self.openai_key = v.get("OPENAI_API_KEY", "")
         self.gestor_apelidos = v.get("GESTOR_APELIDOS", "")
+        self.gestor_ex_equipe = v.get("GESTOR_EX_EQUIPE", "")
 
         # URL publica do painel (deploy no Vercel). Usada para montar o link
         # "ver no painel" nos alertas do Telegram - ver alertas.link_painel.

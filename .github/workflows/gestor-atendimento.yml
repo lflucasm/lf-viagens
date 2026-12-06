@@ -59,6 +59,7 @@ jobs:
           OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
           OPENAI_MODEL_GESTOR: ${{ vars.OPENAI_MODEL_GESTOR }}
           GESTOR_APELIDOS: ${{ secrets.GESTOR_APELIDOS }}
+          GESTOR_EX_EQUIPE: ${{ secrets.GESTOR_EX_EQUIPE }}
           # WhatsApp do time (vazios = cai no Telegram)
           OPENWA_URL: ${{ secrets.OPENWA_URL }}
           OPENWA_SESSION_ID: ${{ secrets.OPENWA_SESSION_ID }}

@@ -55,6 +55,9 @@ NO_ACTIONS = bool(os.environ.get("GITHUB_ACTIONS"))
 # .env / secret do Actions, "<8 1os do user_id>=Nome,..." (fora do codigo: o
 # repo do Actions e publico). Com display_name cadastrado, ele passa na frente.
 APELIDOS = dict(x.split("=", 1) for x in (config.gestor_apelidos or "").split(",") if "=" in x)
+# Primeiros nomes de quem saiu da equipe (GESTOR_EX_EQUIPE, separados por virgula; fora do
+# codigo pelo mesmo motivo): nao recebem bloco nem tarefa, e os cards deles ficam sem dono.
+EX_EQUIPE = {x.strip().lower() for x in (config.gestor_ex_equipe or "").split(",") if x.strip()}
 # Avisos que a Volly manda pro celular do proprio time: conversa com isso nao e de cliente.
 AVISO_INTERNO = ("🎯 *Novo lead no CRM*", "⏰ *Cliente esperando resposta")
 
@@ -97,7 +100,9 @@ def _papel(m, nomes):
     autor = m.get("author_user_id")
     if not autor:
         return "EQUIPE(celular)"
-    return "EQUIPE(%s)" % nomes[autor] if autor in nomes else "AUTOMACAO"
+    if autor not in nomes:
+        return "AUTOMACAO"
+    return "EQUIPE(ex-membro)" if nomes[autor].lower() in EX_EQUIPE else "EQUIPE(%s)" % nomes[autor]
 
 
 def _tags(conversa):
@@ -154,7 +159,8 @@ def coletar_crm(agora, desde):
         entrou = _ts(p.get("stage_entered_at")) or _ts(p.get("created_at"))
         resumo = {"id": q["id"][:8], "cliente": _primeiro(q.get("client_name")),
                   "titulo": q.get("title"), "valor": q.get("total_value"),
-                  "responsavel": _primeiro(q.get("responsible_name")) if q.get("responsible_name") else None}
+                  "responsavel": _primeiro(q.get("responsible_name")) if q.get("responsible_name")
+                  and _primeiro(q.get("responsible_name")).lower() not in EX_EQUIPE else None}
         if entrou and entrou >= desde and col == "ganho":
             mov["aprovados"].append(resumo)
         if entrou and entrou >= desde and col == "perdido":
@@ -209,7 +215,7 @@ def metricas_time(msgs_por_conv, nomes):
         pendente = None
         for m in ms:
             p = _papel(m, nomes)
-            if p in ("NOTA", "AUTOMACAO"):
+            if p in ("NOTA", "AUTOMACAO", "EQUIPE(ex-membro)"):
                 continue
             t = _ts(m.get("created_at"))
             if p == "CLIENTE":
@@ -291,7 +297,7 @@ def coletar_chat(agora, desde, cards, fone_cliente):
         if ultima and ultima.get("direction") == "in":
             h = _horas(_ts(ultima["created_at"]), agora)
             if h is not None and h >= 0.5:
-                quem = [_papel(m, nomes) for m in reais if _papel(m, nomes).startswith("EQUIPE")]
+                quem = [_papel(m, nomes) for m in reais if _papel(m, nomes).startswith("EQUIPE") and _papel(m, nomes) != "EQUIPE(ex-membro)"]
                 esperando.append({"contato": nome, "card": cid[:8] if cid else None, "horas_esperando": h,
                                   "ultimo_do_time": quem[-1] if quem else None,
                                   "luna_retoma_em": (luna.get(c["id"]) or {}).get("proximo_contato")})
