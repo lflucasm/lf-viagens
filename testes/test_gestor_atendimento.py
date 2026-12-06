@@ -94,7 +94,7 @@ assert g.equilibrar(cs, []) == [] and g.equilibrar(cs, ["A"]) == []
 
 assert g.arrumar_espacos("• *A* → x\n🤝 *Puxar*").endswith("\n\n🤝 *Puxar*")
 
-r = g.linha_equilibrio("👤 *Y*\n• *a* → b\n👥 *Sem dono*\n• *c* → d", [{"de": "Bruno", "para": "Yasmin", "qtd": 3}])
-assert "\n\n🤝 *Sugestão para equilibrar a fila*: Bruno está com mais cards: Yasmin, puxe 3 para você" in r and r.index("🤝") < r.index("👥")
+r = g.linha_equilibrio("👤 *Y*\n• *a* → b\n👥 *Sem dono*\n• *c* → d", [{"de": "Ana", "para": "Carla", "qtd": 3}])
+assert "\n\n🤝 *Sugestão para equilibrar a fila*: Ana está com mais cards: Carla, puxe 3 para você" in r and r.index("🤝") < r.index("👥")
 
 print("ok")
