@@ -37,6 +37,7 @@ PADROES = {
     "GESTOR_APELIDOS": "",
     "GESTOR_EX_EQUIPE": "",
     "GESTOR_ATENDENTES": "",
+    "GESTOR_POS_VENDA": "",
     # So quem esta em PADROES aceita variavel de ambiente: sem isto o gestor
     # (le pelo config, nao por os.environ) rodava no Actions sem banco nem Telegram.
     "SUPABASE_WEB_URL": "",
@@ -120,6 +121,7 @@ class Config(object):
         self.gestor_apelidos = v.get("GESTOR_APELIDOS", "")
         self.gestor_ex_equipe = v.get("GESTOR_EX_EQUIPE", "")
         self.gestor_atendentes = v.get("GESTOR_ATENDENTES", "")
+        self.gestor_pos_venda = v.get("GESTOR_POS_VENDA", "")
 
         # URL publica do painel (deploy no Vercel). Usada para montar o link
         # "ver no painel" nos alertas do Telegram - ver alertas.link_painel.

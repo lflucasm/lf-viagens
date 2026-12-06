@@ -63,6 +63,7 @@ jobs:
           GESTOR_APELIDOS: ${{ secrets.GESTOR_APELIDOS }}
           GESTOR_EX_EQUIPE: ${{ secrets.GESTOR_EX_EQUIPE }}
           GESTOR_ATENDENTES: ${{ secrets.GESTOR_ATENDENTES }}
+          GESTOR_POS_VENDA: ${{ secrets.GESTOR_POS_VENDA }}
           # WhatsApp do time (vazios = cai no Telegram)
           OPENWA_URL: ${{ secrets.OPENWA_URL }}
           OPENWA_SESSION_ID: ${{ secrets.OPENWA_SESSION_ID }}

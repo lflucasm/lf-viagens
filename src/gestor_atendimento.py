@@ -62,6 +62,19 @@ EX_EQUIPE = {x.strip().lower() for x in (config.gestor_ex_equipe or "").split(",
 # So eles entram no equilibrio de carga e nas sugestoes de "quem assume". Vazio = sem equilibrio.
 ATENDENTES = [x.strip() for x in (config.gestor_atendentes or "").split(",") if x.strip()]
 COLUNAS_MOVEIS = ("Follow-Up", "Monitoramento", "Recuperação", "Perdido Recente")
+# Pos-venda (remarcacao, check-in, assento, reembolso...) e do dono do negocio (GESTOR_POS_VENDA, primeiro nome):
+# o bloco 🛎️ e gerado aqui, em codigo, e nunca vira tarefa de atendente. O sinal vem das etiquetas do VollyChat.
+POS_VENDA_DONO = (config.gestor_pos_venda or "").strip()
+PV_ETAPAS = ("checkup", "viagem próxima", "viagem proxima", "em viagem", "aguardando feedback")
+PV_TIPOS = {"pv remarcação": "Remarcação", "pv check-in": "Check-in", "pv assento": "Assento", "pv reembolso": "Reembolso",
+            "pv bagagem": "Bagagem", "pv outros": "Outro", "pós-venda": "Outro",
+            "alteração de voo": "Remarcação", "cancelamento/reembolso": "Reembolso"}  # as 2 ultimas ja existiam
+PV_ACAO = {"Remarcação": "tratar a alteração com a companhia e confirmar a nova data com o cliente",
+           "Check-in": "fazer o check-in e enviar o cartão de embarque",
+           "Assento": "marcar o assento e confirmar com o cliente",
+           "Reembolso": "abrir o pedido na companhia e dar o prazo ao cliente",
+           "Bagagem": "contratar a bagagem e confirmar o valor",
+           "Outro": "ver o pedido e responder"}
 # Avisos que a Volly manda pro celular do proprio time: conversa com isso nao e de cliente.
 AVISO_INTERNO = ("🎯 *Novo lead no CRM*", "⏰ *Cliente esperando resposta")
 
@@ -107,6 +120,30 @@ def _papel(m, nomes):
     if autor not in nomes:
         return "AUTOMACAO"
     return "EQUIPE(ex-membro)" if nomes[autor].lower() in EX_EQUIPE else "EQUIPE(%s)" % nomes[autor]
+
+
+def tipos_pos_venda(tags):
+    """Etiquetas da conversa -> tipos de pos-venda, na ordem de PV_TIPOS ([] = nao e pos-venda)."""
+    achados = {PV_TIPOS[t.lower()] for t in tags if t.lower() in PV_TIPOS}
+    return [t for t in PV_ACAO if t in achados]
+
+
+def proximo_embarque(flights, agora):
+    """flights da cotacao (outbound/return com date + time locais) -> (proxima saida, ultima saida, cia, localizador).
+    Datas sem hora valida contam como 00:00. Sem trecho = (None, None, None, None)."""
+    trechos = []
+    for seg in ((flights or {}).get("outbound") or []) + ((flights or {}).get("return") or []):
+        try:
+            d = dt.datetime.fromisoformat(str(seg.get("date"))[:10] + "T" + (seg.get("time") or "00:00")).replace(tzinfo=BRT)
+        except (ValueError, AttributeError):
+            continue
+        trechos.append((d, seg.get("airline"), seg.get("locator")))
+    if not trechos:
+        return None, None, None, None
+    trechos.sort(key=lambda x: x[0])
+    futuros = [x for x in trechos if x[0] >= agora]
+    prox = futuros[0] if futuros else None
+    return (prox[0] if prox else None), trechos[-1][0], (prox or trechos[-1])[1], (prox or trechos[-1])[2]
 
 
 def _tags(conversa):
@@ -185,9 +222,21 @@ def coletar_crm(agora, desde):
             followup[f["quote_id"]] = d
 
     cards, mov = {}, {"aprovados": [], "perdidos": [], "cards_novos": [], "emissoes": []}
+    pos_venda = {}  # client_id -> card do funil Pos-Venda que precisa de atencao agora
     for p in placements:
         funil = funis.get(p.get("funnel_id"))
         q = cotacoes.get(p["quote_id"])
+        if funil == "Pós-Venda" and q:
+            etapa = titulos.get((p["funnel_id"], p["column_key"]), p["column_key"])
+            prox, ultima, cia, loc = proximo_embarque(q.get("flights"), agora)
+            dias = (prox - agora).total_seconds() / 86400 if prox else None
+            viajando = bool(prox and ultima and ultima >= agora and p["column_key"] == "em_viagem")
+            if any(etapa.lower().startswith(e) for e in PV_ETAPAS) or (dias is not None and dias <= 7):
+                pos_venda[q.get("client_id") or q["id"]] = {
+                    "id": q["id"][:8], "cliente": _primeiro(q.get("client_name")), "titulo": q.get("title"),
+                    "etapa": etapa, "embarque": prox.strftime("%d/%m %H:%M") if prox else None,
+                    "dias_para_embarque": round(dias, 1) if dias is not None else None, "viajando": viajando,
+                    "companhia": cia, "localizador": loc}
         if funil not in FUNIS_VENDA or not q:
             continue
         col = p["column_key"]
@@ -227,7 +276,7 @@ def coletar_crm(agora, desde):
         f = _fone(c.get("phone"))
         if f:
             fone_cliente[f] = c["id"]
-    return cards, mov, fone_cliente, situacao_dos_cards(placements, funis)
+    return cards, mov, fone_cliente, situacao_dos_cards(placements, funis), pos_venda
 
 
 # --- chat ------------------------------------------------------------
@@ -268,7 +317,7 @@ def metricas_time(msgs_por_conv, nomes):
                 "resposta_media_min": round(a[2] / a[1]) if a[1] else None} for k, a in acc.items()}
 
 
-def coletar_chat(agora, desde, cards, fone_cliente):
+def coletar_chat(agora, desde, cards, fone_cliente, pos_venda=None):
     vc = VollyChat(config)
     nomes = {m["user_id"]: _primeiro(m.get("display_name")) if m.get("display_name")
              else APELIDOS.get(m["user_id"][:8], "membro " + m["user_id"][:4]) for m in vc.memberships()}
@@ -313,13 +362,29 @@ def coletar_chat(agora, desde, cards, fone_cliente):
                                 card=cid[:8] if cid else None))
     agenda_luna.sort(key=lambda x: x["proximo_contato"] or "")
 
-    sem_card, esperando = [], []
+    sem_card, esperando, conversas_pv = [], [], []
     for c in convs:
         ms = msgs.get(c["id"]) or []
         if not ms:
             continue
         contato = c.get("contacts") or {}
         nome = _primeiro(contato.get("custom_name") or contato.get("name"))
+        pv_card = (pos_venda or {}).get(fone_cliente.get(_fone(contato.get("phone"))))
+        tipos = tipos_pos_venda(_tags(c))
+        reais_pv = [m for m in ms if _papel(m, nomes) not in ("NOTA", "AUTOMACAO")]
+        ultima_pv = reais_pv[-1] if reais_pv else None
+        esperando_h = _horas(_ts(ultima_pv["created_at"]), agora) if ultima_pv and ultima_pv.get("direction") == "in" else None
+        esperando_h = esperando_h if esperando_h and esperando_h >= 0.5 else None
+        # pos-venda = etiqueta PV, ou cliente com viagem perto no CRM esperando resposta. Vai so para o bloco do dono,
+        # nunca para a fila dos atendentes. Cliente de viagem perto que so conversa (sem esperar) segue o fluxo normal.
+        if tipos or (pv_card and esperando_h):
+            conversas_pv.append({"contato": nome, "tipos": tipos or ["Sem etiqueta"], "card": (pv_card or {}).get("titulo"),
+                                 "embarque_em_dias": (pv_card or {}).get("dias_para_embarque"),
+                                 "horas_esperando": esperando_h,
+                                 "conversa": ["%s %s: %s" % (_ts(m["created_at"]).astimezone(BRT).strftime("%d/%m %H:%M"), _papel(m, nomes),
+                                              (m.get("body") or "[%s]" % (m.get("media_type") or "mídia"))[:160])
+                                              for m in ms[-4:]]})
+            continue
         texto = ["%s %s: %s" % (_ts(m["created_at"]).astimezone(BRT).strftime("%d/%m %H:%M"), _papel(m, nomes),
                                 (m.get("body") or "[%s]" % (m.get("media_type") or "mídia"))[:280])
                  for m in ms[-MSGS_POR_CONVERSA:]]
@@ -339,7 +404,7 @@ def coletar_chat(agora, desde, cards, fone_cliente):
                                   "ultimo_do_time": quem[-1] if quem else None,
                                   "luna_retoma_em": (luna.get(c["id"]) or {}).get("proximo_contato")})
     esperando.sort(key=lambda x: -x["horas_esperando"])
-    return sem_card, esperando, metricas_time(msgs, nomes), agenda_luna, len(enviados)
+    return sem_card, esperando, metricas_time(msgs, nomes), agenda_luna, len(enviados), conversas_pv
 
 
 # --- autoavaliacao ---------------------------------------------------
@@ -403,7 +468,7 @@ def pensar(dados, turno, semanal, aprendizados, agora):
         return json.loads(json.loads(r.read().decode())["choices"][0]["message"]["content"])
 
 
-CABECALHOS = ("⚡", "🤝", "1️⃣", "2️⃣", "3️⃣", "4️⃣", "5️⃣", "🌅", "🌤️", "➕", "👥", "🤖", "👤", "📊", "⏱️", "🎯", "🌙", "👏", "💡", "🧭")
+CABECALHOS = ("⚡", "🛎️", "💬", "🚨", "📅", "🧳", "🤝", "1️⃣", "2️⃣", "3️⃣", "4️⃣", "5️⃣", "🌅", "🌤️", "➕", "👥", "🤖", "👤", "📊", "⏱️", "🎯", "🌙", "👏", "💡", "🧭")
 
 
 def arrumar_espacos(msg):
@@ -429,9 +494,65 @@ def arrumar_espacos(msg):
 
 
 ESPERA_NOVA_H, ESPERA_H, TETO_H, ITENS_POR_PESSOA = 2, 3, 48, 6
+PV_ITENS, PV_ESPERA_MEIO_H = 6, 2
 
 
-def checagem_meio(cards, esperando):
+def _quando(dias):
+    """dias ate o embarque -> 'em 5h' / 'amanhã' / 'em 3 dias'."""
+    return "em %dh" % max(1, round(dias * 24)) if dias < 1 else "amanhã" if dias < 2 else "em %d dias" % int(dias)
+
+
+def bloco_pos_venda(cards, conversas, turno="manha"):
+    """Bloco do pos-venda do dono do negocio, 100% em codigo. Entra: pedidos de cliente em conversa (por tipo,
+    quem espera ha mais tempo primeiro), embarques em ate 72h (check-in), embarques de 3 a 7 dias e quem esta
+    viajando. Vazio = ''."""
+    pedidos = sorted(conversas, key=lambda c: (c.get("horas_esperando") is None, -(c.get("horas_esperando") or 0)))
+    linhas = []
+    if pedidos:
+        linhas.append("💬 *Clientes pedindo*")
+        for c in pedidos[:PV_ITENS]:
+            tipos = " + ".join(c["tipos"])
+            acao = "ver o pedido, responder e etiquetar com PV (tipo)" if c["tipos"] == ["Sem etiqueta"] \
+                else PV_ACAO[next(t for t in c["tipos"] if t in PV_ACAO)]
+            esp = " · esperando há %dh" % round(c["horas_esperando"]) if c.get("horas_esperando") else ""
+            emb = " · embarca %s" % _quando(c["embarque_em_dias"]) if c.get("embarque_em_dias") is not None \
+                and c["embarque_em_dias"] <= 7 else ""
+            linhas.append("• *%s* (%s) · %s%s%s → %s" % (c["contato"], c.get("card") or "sem card no pós-venda",
+                                                         tipos, esp, emb, acao))
+        if len(pedidos) > PV_ITENS:
+            linhas.append("➕ %d na fila: %s" % (len(pedidos) - PV_ITENS, ", ".join(c["contato"] for c in pedidos[PV_ITENS:])))
+    proximos = sorted((c for c in cards if c.get("dias_para_embarque") is not None and not c.get("viajando")),
+                      key=lambda c: c["dias_para_embarque"])
+    for titulo, faixa, acao in (("🚨 *Embarque em até 72h*", lambda d: d <= 3, "preparar o check-in (abre 24h antes) e conferir os documentos"),
+                                ("📅 *Embarque em 3 a 7 dias*", lambda d: 3 < d <= 7, "conferir assento, bagagem e documentos")):
+        grupo = [c for c in proximos if faixa(c["dias_para_embarque"])]
+        if grupo:
+            linhas.append(titulo)
+            for c in grupo[:PV_ITENS]:
+                linhas.append("• *%s* (%s) · %s %s · embarca %s (%s) → %s" % (
+                    c["cliente"], c.get("titulo") or "", c.get("companhia") or "cia ?", c.get("localizador") or "(localizador não preenchido)",
+                    c["embarque"], _quando(c["dias_para_embarque"]), acao))
+            if len(grupo) > PV_ITENS:
+                linhas.append("➕ %d na fila: %s" % (len(grupo) - PV_ITENS, ", ".join(c["cliente"] for c in grupo[PV_ITENS:])))
+    viajando = [c["cliente"] for c in cards if c.get("viajando")]
+    if viajando:
+        linhas += ["🧳 *Viajando agora*", "• " + ", ".join(viajando) + " → ficar de olho em atraso e cancelamento"]
+    if not linhas:
+        return ""
+    return arrumar_espacos("\n".join(["🛎️ *Pós-venda*" + (" · %s" % POS_VENDA_DONO if POS_VENDA_DONO else "")] + linhas))
+
+
+def inserir_bloco(msg, bloco):
+    """Poe o bloco antes de 'Sem dono' (ou de 🤖 / 💡, ou no fim), com linha em branco dos dois lados."""
+    if not bloco:
+        return msg
+    linhas = msg.split("\n")
+    pos = next((i for i, l in enumerate(linhas) if l.startswith(("👥", "🤖", "💡"))), len(linhas))
+    return "\n".join(linhas[:pos] + [bloco, ""] + linhas[pos:]).strip("\n") if pos < len(linhas) \
+        else msg.rstrip("\n") + "\n\n" + bloco
+
+
+def checagem_meio(cards, esperando, conversas_pv=()):
     """Checagem do meio-dia, sem IA: cotacao nova sem atendimento ha mais de 2h e cliente esperando resposta
     ha mais de 3h, por atendente, do mais antigo para o mais novo. Nada esperando = None (nao manda nada).
     Dono: responsavel do card; sem card, quem falou por ultimo se for atendente; senao 'Sem dono'."""
@@ -459,7 +580,8 @@ def checagem_meio(cards, esperando):
         if c["coluna"] == "Aguardando Atendimento" and c["id"] not in vistos and h is not None \
                 and ESPERA_NOVA_H <= h <= TETO_H:
             itens[c.get("responsavel")].append((h, c["cliente"], c.get("titulo") or "cotação nova", "cotação nova sem atendimento"))
-    if not itens:
+    pv = [c for c in conversas_pv if (c.get("horas_esperando") or 0) >= PV_ESPERA_MEIO_H]
+    if not itens and not pv:
         return None
 
     def bloco(pessoa, lista):
@@ -479,7 +601,7 @@ def checagem_meio(cards, esperando):
     texto = ["⚡ *Checagem das 13h30*: cliente esperando é venda esfriando, responda agora"]
     for pessoa, lista in sorted(itens.items(), key=lambda kv: (kv[0] is None, -len(kv[1]))):
         texto += bloco(pessoa, lista)
-    return arrumar_espacos("\n".join(texto))
+    return inserir_bloco(arrumar_espacos("\n".join(texto)), bloco_pos_venda([], pv))
 
 
 def linha_equilibrio(msg, sugestoes):
@@ -557,14 +679,15 @@ def main():
     desde = max(ultima, agora - dt.timedelta(hours=72)) if ultima else agora - dt.timedelta(hours=24)
     aprendizados = next((h["aprendizados"] for h in hist if h.get("aprendizados")), "")
 
-    cards, mov, fone_cliente, situacao = coletar_crm(agora, desde)
+    cards, mov, fone_cliente, situacao, pos_venda = coletar_crm(agora, desde)
     sugestoes_puxar = equilibrar(cards, ATENDENTES)
     try:
-        sem_card, esperando, time, agenda_luna, luna_enviados = coletar_chat(agora, desde, cards, fone_cliente)
+        sem_card, esperando, time, agenda_luna, luna_enviados, conversas_pv = coletar_chat(
+            agora, desde, cards, fone_cliente, pos_venda)
     except (ErroVollyChat, OSError) as e:  # OSError: timeout/conexao derrubada
         print("aviso: VollyChat indisponivel (%s) - segue so com o CRM" % str(e)[:120])
         sem_card, esperando, time = [], [], {"aviso": "VollyChat indisponível nesta rodada"}
-        agenda_luna, luna_enviados = None, None
+        agenda_luna, luna_enviados, conversas_pv = None, None, []
     mov["followups_enviados_pela_luna"] = luna_enviados
 
     dados = {"movimento_desde": desde.astimezone(BRT).strftime("%d/%m %H:%M"), "movimento": mov,
@@ -586,7 +709,7 @@ def main():
         if c["funil"] == "Funil Comercial" and c.get("responsavel") and c.get("valor"):
             em_jogo[c["responsavel"]] += float(c["valor"])
     dados["em_jogo_por_pessoa"] = {k: round(v) for k, v in em_jogo.items()}
-    numeros = {"cards_abertos": len(cards), "esperando": len(esperando), "sem_card": len(sem_card),
+    numeros = {"pos_venda_cards": len(pos_venda), "pos_venda_conversas": len(conversas_pv), "cards_abertos": len(cards), "esperando": len(esperando), "sem_card": len(sem_card),
                "aprovados": len(mov["aprovados"]), "perdidos": len(mov["perdidos"]),
                "cards_novos": len(mov["cards_novos"]), "emissoes": len(mov["emissoes"]),
                "luna_agendados": len(agenda_luna or []), "luna_enviados": luna_enviados}
@@ -598,7 +721,7 @@ def main():
         return
 
     if turno == "meio":  # sem IA e sem historico: nao gasta OpenAI nem desloca a janela das outras rodadas
-        mensagem = checagem_meio(cards, esperando)
+        mensagem = checagem_meio(cards, esperando, conversas_pv)
         if not mensagem:
             print("checagem: ninguem esperando alem do limite, nada enviado")
             return
@@ -617,6 +740,7 @@ def main():
         pensar(dados, turno, semanal, aprendizados, agora), {c["id"] for c in cards.values()})
     if turno == "manha" and sugestoes_puxar:
         mensagem = linha_equilibrio(mensagem, sugestoes_puxar)
+    mensagem = inserir_bloco(mensagem, bloco_pos_venda(list(pos_venda.values()), conversas_pv, turno))
     if not NO_ACTIONS:  # repo do Actions e publico: mensagem tem nome de cliente
         print("\n" + mensagem + "\n\nprevisoes: " + json.dumps(previsoes, ensure_ascii=False))
         if novos_aprendizados:

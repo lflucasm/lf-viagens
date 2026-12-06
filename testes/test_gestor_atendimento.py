@@ -1,4 +1,5 @@
 """Teste rapido do gestor de atendimento (dados sinteticos). Uso: python3 testes/test_gestor_atendimento.py"""
+import datetime as dt
 import os
 import sys
 
@@ -118,5 +119,33 @@ m2 = g.checagem_meio({"9": {"id": "c9", "cliente": "Nina", "coluna": "Follow-Up"
 assert "👤 *Lucas*" not in m2 and "👥 *Sem dono*" in m2 and "Velha" not in m2
 m3 = g.checagem_meio({"1": cs["1"], "5": {"id": "c5", "cliente": "Zé", "coluna": "Aguardando Atendimento", "horas_na_coluna": 9, "titulo": "Outro", "responsavel": "Ana"}}, [])
 assert m3.count("*Zé*") == 1 and "há 9h" in m3
+
+# pos-venda: tipos pelas etiquetas, proximo embarque, bloco em codigo, insercao antes do "Sem dono"
+assert g.tipos_pos_venda(["Urgente", "PV Check-in", "alteração de voo"]) == ["Remarcação", "Check-in"]
+assert g.tipos_pos_venda(["Pós-venda"]) == ["Outro"] and g.tipos_pos_venda(["Urgente", "Lead novo"]) == []
+agora = dt.datetime(2026, 12, 6, 12, 0, tzinfo=g.BRT)
+voo = {"outbound": [{"date": "2026-12-08T15:00:00.000Z", "time": "21:30", "airline": "Gol", "locator": "ABC123"}],
+       "return": [{"date": "2026-12-20T15:00:00.000Z", "time": "10:00", "airline": "Gol", "locator": "ABC123"}]}
+prox, ultima, cia, loc = g.proximo_embarque(voo, agora)
+assert prox == dt.datetime(2026, 12, 8, 21, 30, tzinfo=g.BRT) and ultima.day == 20 and (cia, loc) == ("Gol", "ABC123")
+assert g.proximo_embarque({}, agora) == (None, None, None, None) and g.proximo_embarque(None, agora)[0] is None
+cards_pv = [{"cliente": "Ivo", "titulo": "NAT > SP", "embarque": "08/12 21:30", "dias_para_embarque": 1.4, "viajando": False,
+             "companhia": "Gol", "localizador": "ABC123"},
+            {"cliente": "Eva", "titulo": "REC > LIS", "embarque": "12/12 09:00", "dias_para_embarque": 5.9, "viajando": False,
+             "companhia": "TAP", "localizador": "ZZZ999"},
+            {"cliente": "Gil", "titulo": "X", "embarque": None, "dias_para_embarque": None, "viajando": True}]
+conv_pv = [{"contato": "Rita", "tipos": ["Reembolso"], "card": "SP > MIA", "embarque_em_dias": 40, "horas_esperando": 5.2},
+           {"contato": "Leo", "tipos": ["Sem etiqueta"], "card": "NAT > SP", "embarque_em_dias": 1.4, "horas_esperando": None}]
+b = g.bloco_pos_venda(cards_pv, conv_pv)
+assert b.startswith("🛎️ *Pós-venda*") and "*Rita* (SP > MIA) · Reembolso · esperando há 5h → abrir o pedido" in b
+assert "etiquetar com PV" in b and "embarca amanhã" in b and "Gol ABC123 · embarca 08/12 21:30 (amanhã)" in b
+assert b.index("Rita") < b.index("Leo") and "🚨 *Embarque em até 72h*" in b and "📅 *Embarque em 3 a 7 dias*" in b
+assert "🧳 *Viajando agora*" in b and "Gil" in b and g.bloco_pos_venda([], []) == ""
+msg = "👤 *Ana*\n• x\n\n👥 *Sem dono*\n• y\n\n🤖 *Luna*"
+assert g.inserir_bloco(msg, b).index("🛎️") < g.inserir_bloco(msg, b).index("👥") and g.inserir_bloco(msg, "") == msg
+assert g.inserir_bloco("👤 *Ana*\n• x", b).endswith(b)
+# meio: so pos-venda esperando >= 2h; pos-venda sozinho ja gera mensagem
+m4 = g.checagem_meio({}, [], conv_pv + [{"contato": "Zed", "tipos": ["Check-in"], "card": "T", "embarque_em_dias": 1, "horas_esperando": 1}])
+assert "*Rita*" in m4 and "Zed" not in m4 and "Leo" not in m4
 
 print("ok")
