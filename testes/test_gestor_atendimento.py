@@ -138,14 +138,21 @@ conv_pv = [{"contato": "Rita", "tipos": ["Reembolso"], "card": "SP > MIA", "emba
            {"contato": "Leo", "tipos": ["Sem etiqueta"], "card": "NAT > SP", "embarque_em_dias": 1.4, "horas_esperando": None}]
 b = g.bloco_pos_venda(cards_pv, conv_pv)
 assert b.startswith("🛎️ *Pós-venda*") and "*Rita* (SP > MIA) · Reembolso · esperando há 5h → abrir o pedido" in b
-assert "etiquetar com PV" in b and "embarca amanhã" in b and "Gol ABC123 · embarca 08/12 21:30 (amanhã)" in b
-assert b.index("Rita") < b.index("Leo") and "🚨 *Embarque em até 72h*" in b and "📅 *Embarque em 3 a 7 dias*" in b
-assert "🧳 *Viajando agora*" in b and "Gil" in b and g.bloco_pos_venda([], []) == ""
+assert "etiquetar com PV" in b and "embarca amanhã" in b
+assert b.index("Rita") < b.index("Leo")
+# embarque/check-in/viajando ficam no CRM: so entram clientes pedindo algo
+assert "Embarque em" not in b and "Viajando" not in b and "Gil" not in b and "Eva" not in b and "ABC123" not in b
+assert g.bloco_pos_venda(cards_pv, []) == "" and g.bloco_pos_venda([], []) == ""
 msg = "👤 *Ana*\n• x\n\n👥 *Sem dono*\n• y\n\n🤖 *Luna*"
 assert g.inserir_bloco(msg, b).index("🛎️") < g.inserir_bloco(msg, b).index("👥") and g.inserir_bloco(msg, "") == msg
 assert g.inserir_bloco("👤 *Ana*\n• x", b).endswith(b)
 # meio: so pos-venda esperando >= 2h; pos-venda sozinho ja gera mensagem
 m4 = g.checagem_meio({}, [], conv_pv + [{"contato": "Zed", "tipos": ["Check-in"], "card": "T", "embarque_em_dias": 1, "horas_esperando": 1}])
 assert "*Rita*" in m4 and "Zed" not in m4 and "Leo" not in m4
+# copia de teste (so_whatsapp): sem OpenWA configurado nunca cai no Telegram (a nuvem ja manda la)
+_antes = {k: os.environ.pop(k, None) for k in ("OPENWA_URL", "OPENWA_SESSION_ID", "OPENWA_API_KEY", "WHATSAPP_GRUPO_TIME")}
+canal, erro = g.entregar("x", so_whatsapp=True)
+assert canal is None and "OpenWA" in erro
+os.environ.update({k: v for k, v in _antes.items() if v is not None})
 
 print("ok")

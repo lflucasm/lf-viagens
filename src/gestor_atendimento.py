@@ -504,8 +504,8 @@ def _quando(dias):
 
 def bloco_pos_venda(cards, conversas, turno="manha"):
     """Bloco do pos-venda do dono do negocio, 100% em codigo. Entra: pedidos de cliente em conversa (por tipo,
-    quem espera ha mais tempo primeiro), embarques em ate 72h (check-in), embarques de 3 a 7 dias e quem esta
-    viajando. Vazio = ''."""
+    quem espera ha mais tempo primeiro). Embarque/check-in/viajando ficam de fora: o dono acompanha no CRM.
+    `cards` fica na assinatura so p/ nao mexer nos chamadores. Vazio = ''."""
     pedidos = sorted(conversas, key=lambda c: (c.get("horas_esperando") is None, -(c.get("horas_esperando") or 0)))
     linhas = []
     if pedidos:
@@ -521,22 +521,6 @@ def bloco_pos_venda(cards, conversas, turno="manha"):
                                                          tipos, esp, emb, acao))
         if len(pedidos) > PV_ITENS:
             linhas.append("➕ %d na fila: %s" % (len(pedidos) - PV_ITENS, ", ".join(c["contato"] for c in pedidos[PV_ITENS:])))
-    proximos = sorted((c for c in cards if c.get("dias_para_embarque") is not None and not c.get("viajando")),
-                      key=lambda c: c["dias_para_embarque"])
-    for titulo, faixa, acao in (("🚨 *Embarque em até 72h*", lambda d: d <= 3, "preparar o check-in (abre 24h antes) e conferir os documentos"),
-                                ("📅 *Embarque em 3 a 7 dias*", lambda d: 3 < d <= 7, "conferir assento, bagagem e documentos")):
-        grupo = [c for c in proximos if faixa(c["dias_para_embarque"])]
-        if grupo:
-            linhas.append(titulo)
-            for c in grupo[:PV_ITENS]:
-                linhas.append("• *%s* (%s) · %s %s · embarca %s (%s) → %s" % (
-                    c["cliente"], c.get("titulo") or "", c.get("companhia") or "cia ?", c.get("localizador") or "(localizador não preenchido)",
-                    c["embarque"], _quando(c["dias_para_embarque"]), acao))
-            if len(grupo) > PV_ITENS:
-                linhas.append("➕ %d na fila: %s" % (len(grupo) - PV_ITENS, ", ".join(c["cliente"] for c in grupo[PV_ITENS:])))
-    viajando = [c["cliente"] for c in cards if c.get("viajando")]
-    if viajando:
-        linhas += ["🧳 *Viajando agora*", "• " + ", ".join(viajando) + " → ficar de olho em atraso e cancelamento"]
     if not linhas:
         return ""
     return arrumar_espacos("\n".join(["🛎️ *Pós-venda*" + (" · %s" % POS_VENDA_DONO if POS_VENDA_DONO else "")] + linhas))
@@ -630,8 +614,9 @@ class EntregaFalhouError(Exception):
     pass
 
 
-def entregar(texto):
-    """WhatsApp do time pelo OpenWA quando configurado; senao (ou se falhar) Telegram."""
+def entregar(texto, so_whatsapp=False):
+    """WhatsApp do time pelo OpenWA quando configurado; senao (ou se falhar) Telegram.
+    so_whatsapp: copia de teste - nunca cai no Telegram (a nuvem ja manda la; cairia em duplicidade)."""
     url, sessao, chave, grupo = (os.environ.get(k, "") for k in (
         "OPENWA_URL", "OPENWA_SESSION_ID", "OPENWA_API_KEY", "WHATSAPP_GRUPO_TIME"))
     aviso = ""
@@ -645,6 +630,10 @@ def entregar(texto):
             return "whatsapp", None
         except Exception as e:
             aviso = "⚠️ WhatsApp falhou (%s), enviado aqui.\n\n" % str(e)[:120]
+            if so_whatsapp:
+                return None, str(e)[:200]
+    if so_whatsapp:
+        return None, "OpenWA nao configurado (OPENWA_URL/SESSION_ID/API_KEY/WHATSAPP_GRUPO_TIME)"
     tg = html.escape(aviso + texto)
     tg = re.sub(r"\*([^*\n]+)\*", r"<b>\1</b>", tg)
     ok, erro = alertas.enviar_telegram(config.telegram_token, config.telegram_chat, tg)
@@ -667,6 +656,8 @@ def main():
     ap.add_argument("--semanal", action="store_true", help="forca a autoavaliacao (padrao: sabado a noite)")
     ap.add_argument("--plano", action="store_true", help="chama a IA e imprime, sem enviar nem gravar")
     ap.add_argument("--dados", action="store_true", help="so imprime o JSON coletado, sem IA")
+    ap.add_argument("--copia-whatsapp", action="store_true",
+                    help="teste: gera como o normal e manda SO pelo OpenWA; nao grava historico nem cai no Telegram")
     a = ap.parse_args()
 
     agora = dt.datetime.now(dt.timezone.utc)
@@ -730,7 +721,7 @@ def main():
         if a.plano:
             print("--plano: nada enviado.")
             return
-        canal, erro = entregar(mensagem)
+        canal, erro = entregar(mensagem, so_whatsapp=a.copia_whatsapp)
         print("entrega:", canal or "FALHOU (%s)" % erro)
         if not canal:
             raise EntregaFalhouError(erro)
@@ -749,6 +740,12 @@ def main():
         print("--plano: nada enviado, nada gravado.")
         return
 
+    if a.copia_whatsapp:
+        canal, erro = entregar(mensagem, so_whatsapp=True)
+        print("copia-whatsapp:", canal or "FALHOU (%s)" % erro, "- nada gravado")
+        if not canal:
+            raise EntregaFalhouError(erro)
+        return
     canal, erro = entregar(mensagem)
     print("entrega:", canal or "FALHOU (%s)" % erro)
     try:
