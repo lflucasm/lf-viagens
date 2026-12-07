@@ -24,15 +24,12 @@ As etiquetas antigas **Alteração de voo** e **Cancelamento/Reembolso** continu
 - Na checagem das 13h30 o pós-venda entra se o cliente espera há 2h ou mais.
 - O nome no cabeçalho vem do secret opcional `GESTOR_POS_VENDA` (sem ele o título sai só "Pós-venda").
 
-## Texto para a Luna (colar em Configurar IA > Conhecimento, no fim do bloco de pós-venda)
+## Texto da Luna (JÁ APLICADO em 06/12/2026 em Configurar IA > Base da IA > Conhecimento, depois de "Cliente que já comprou"; a Luna pode responder normalmente nesses casos)
 O que está hoje no contexto da Luna (seção B5 de `2026-11-07-contexto-ia-volly.md`) fica; acrescentar:
 
 ```
-Etiquetas de pós-venda: se a conversa tem a etiqueta "Pós-venda" ou "PV Remarcação / PV Check-in / PV Assento / PV Reembolso / PV Bagagem / PV Outros", o cliente já comprou e o pós-venda é cuidado diretamente pelo dono da agência.
-- Responda no máximo uma vez, curta: diga que o pedido (cite o tipo: remarcação, check-in, assento, reembolso ou bagagem) já foi encaminhado e que a equipe responde em breve. Não explique regra de companhia nem prometa prazo, valor ou resultado.
-- Nunca confirme que algo foi feito (check-in, assento, remarcação, reembolso) sem a equipe ter confirmado na conversa.
-- Não ofereça serviço extra (upsell), não faça follow-up proativo e não peça avaliação enquanto a conversa tiver etiqueta PV.
-- Se o cliente pedir pós-venda e a conversa ainda não tiver etiqueta, aplique "Pós-venda" e a etiqueta do tipo, e transfira para a equipe.
+Etiquetas de pós-venda: se a conversa tem a etiqueta "Pós-venda" ou "PV Remarcação", "PV Check-in", "PV Assento", "PV Reembolso", "PV Bagagem" ou "PV Outros", o cliente já comprou e o pós-venda é cuidado diretamente pelo dono da agência. Você pode responder normalmente, seguindo as regras de cliente que já comprou acima.
+- Se o cliente pedir pós-venda e a conversa ainda não tiver etiqueta, aplique "Pós-venda".
 - Embarque em até 72 horas, voo cancelado ou problema no aeroporto: aplique também "Urgente".
 ```
 
