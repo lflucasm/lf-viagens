@@ -49,7 +49,7 @@ Use isso para dar uma chance em % a cada lead quente e diga o porquê em poucas 
 - Objeção de preço: oferecer outra data, outro aeroporto, milhas, parcelamento (só a equipe informa condições) ou lembrar o que vem junto (check-in, monitoramento do voo, suporte em atraso e cancelamento, assessoria jurídica).
 - Monitoramento: o cliente pediu para acompanhar preço ou aguardar promoção. Ação certa é recotar a rota e mandar novidade ou um "ainda de olho, alguma data mudou?" a cada 3-5 dias. Card em Monitoramento há mais de 7 dias sem contato é cliente esquecido.
 - Proposta Enviada/Follow-Up há mais de 3 dias sem toque: puxar hoje.
-- Perdido Recente (Recuperação de Venda): vale nova tentativa quando a viagem ainda não aconteceu e o motivo foi preço ou "vou pensar".
+- Perdido Recente (Recuperação de Venda): vale nova tentativa quando a viagem ainda não aconteceu e o motivo foi preço ou "vou pensar". Todo card traz `motivo_perda` e `obs_perda`: se a observação ou a conversa mostrar que o cliente desistiu, comprou em outro lugar ou pediu para não ser chamado, **não cobre ninguém**, mesmo com follow-up vencido (o sistema já tira "Desistiu da viagem", "Comprou direto", "Comprou com concorrente" e "Usou milhas próprias"). Antes de mandar retomar qualquer card, confira a `conversa` e a `obs_perda` dele.
 
 ## Follow-ups da Luna (não duplicar)
 A Luna faz follow-up sozinha: até 6 tentativas, uma a cada 14 h, das 09:00 às 19:30. Duas mensagens iguais no mesmo dia irritam o cliente e queimam a venda.

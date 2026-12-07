@@ -46,6 +46,9 @@ BRT = dt.timezone(dt.timedelta(hours=-3))
 TABELA = "gestor_atendimento"
 FUNIS_VENDA = ("Funil Comercial", "Recuperação de Venda")
 FINAIS = ("ganho", "perdido", "recuperado")
+# Motivos de perda em que o cliente nao quer mais ou ja comprou: nao vira follow-up (o CRM cria o follow-up
+# da Recuperacao sozinho ao perder o card, entao sem este filtro "Desistiu da viagem" voltava pro briefing).
+PERDA_DEFINITIVA = ("desistiu", "comprou direto", "comprou com", "usou milhas")
 FOLLOWUP_FEITO = ("completed", "dismissed", "done")
 TAGS_FORA = ("operadora", "interno", "não atender", "nao atender", "milhas")
 HORAS_CHAT = 72          # janela de conversa lida
@@ -171,6 +174,12 @@ def situacao_dos_cards(placements, funis):
     return out
 
 
+def perda_definitiva(motivo, nota=None):
+    """Motivo (ou observacao) de perda que encerra o assunto: nao ha o que retomar."""
+    t = ("%s %s" % (motivo or "", nota or "")).lower()
+    return any(k in t for k in PERDA_DEFINITIVA)
+
+
 def _acionavel(c):
     """Card que vira tarefa no briefing: Perdido Recente so conta com follow-up vencido ou de hoje."""
     return c["coluna"] != "Perdido Recente" or (c.get("followup") or "").startswith(("atrasado", "hoje"))
@@ -255,12 +264,16 @@ def coletar_crm(agora, desde):
             mov["cards_novos"].append(resumo)
         if col in FINAIS or (col == "perdido_recente" and (not entrou or (agora - entrou).days > 15)):
             continue
+        motivo = motivos.get(q.get("lost_reason_id"))
+        if perda_definitiva(motivo, q.get("lost_reason_note")):
+            continue  # card perdido porque desistiu/comprou fora: segue na Recuperacao, mas nao e tarefa de ninguem
         fu = followup.get(q["id"])
         cards[q["id"]] = dict(resumo, client_id=q.get("client_id"), funil=funil,
                               coluna=titulos.get((p["funnel_id"], col), col),
                               dias_na_coluna=(agora - entrou).days if entrou else None,
                               horas_na_coluna=int((agora - entrou).total_seconds() // 3600) if entrou else None,
                               ultima_atividade=(q.get("last_activity_at") or "")[:10] or None,
+                              motivo_perda=motivo, obs_perda=q.get("lost_reason_note") or None,
                               followup=None if not fu else (
                                   "atrasado desde %s" % fu if fu < hoje else
                                   "hoje" if fu == hoje else "agendado %s" % fu))
@@ -315,6 +328,27 @@ def metricas_time(msgs_por_conv, nomes):
                 pendente = None
     return {k: {"msgs_enviadas": a[0], "respostas": a[1],
                 "resposta_media_min": round(a[2] / a[1]) if a[1] else None} for k, a in acc.items()}
+
+
+def historico_antigo(vc, agora, cards, fone_cliente, nomes):
+    """Card acionavel sem conversa nas ultimas 72h: puxa as ultimas mensagens do chat
+    do cliente. Sem isso o agente manda retomar quem ja disse 'desisti' ha mais de 3 dias."""
+    faltam = {cid: c for cid, c in cards.items() if "conversa" not in c and _acionavel(c) and c.get("client_id")}
+    if not faltam:
+        return
+    fone_de = {cli: f for f, cli in fone_cliente.items()}
+    por_fone = {}
+    for c in vc.conversas(so_abertas=False):  # vem da mais recente p/ a mais antiga: a 1a do telefone vale
+        f = _fone((c.get("contacts") or {}).get("phone"))
+        if f and not (c.get("contacts") or {}).get("is_group") and not any(t.lower() in TAGS_FORA for t in _tags(c)):
+            por_fone.setdefault(f, c["id"])
+    alvo = {cid: por_fone.get(fone_de.get(c["client_id"])) for cid, c in faltam.items()}
+    for cid, conv in alvo.items():
+        ms = vc.ultimas_mensagens(conv, 8) if conv else []
+        if ms:
+            faltam[cid]["conversa"] = ["%s %s: %s" % (_ts(m["created_at"]).astimezone(BRT).strftime("%d/%m/%y %H:%M"), _papel(m, nomes),
+                                                      (m.get("body") or "[%s]" % (m.get("media_type") or "mídia"))[:220])
+                                       for m in ms]
 
 
 def coletar_chat(agora, desde, cards, fone_cliente, pos_venda=None):
@@ -404,6 +438,7 @@ def coletar_chat(agora, desde, cards, fone_cliente, pos_venda=None):
                                   "ultimo_do_time": quem[-1] if quem else None,
                                   "luna_retoma_em": (luna.get(c["id"]) or {}).get("proximo_contato")})
     esperando.sort(key=lambda x: -x["horas_esperando"])
+    historico_antigo(vc, agora, cards, fone_cliente, nomes)
     return sem_card, esperando, metricas_time(msgs, nomes), agenda_luna, len(enviados), conversas_pv
 
 

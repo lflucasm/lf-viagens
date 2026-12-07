@@ -149,6 +149,10 @@ assert g.inserir_bloco("👤 *Ana*\n• x", b).endswith(b)
 # meio: so pos-venda esperando >= 2h; pos-venda sozinho ja gera mensagem
 m4 = g.checagem_meio({}, [], conv_pv + [{"contato": "Zed", "tipos": ["Check-in"], "card": "T", "embarque_em_dias": 1, "horas_esperando": 1}])
 assert "*Rita*" in m4 and "Zed" not in m4 and "Leo" not in m4
+# perda definitiva (desistiu/comprou fora) nao vira follow-up; preco e "nao respondeu" continuam
+assert all(g.perda_definitiva(m) for m in ("Desistiu da viagem", "Comprou direto com a companhia", "Comprou com concorrente", "Usou milhas proprias"))
+assert not any(g.perda_definitiva(m) for m in (None, "Preço acima do orçamento", "Não respondeu mais", "Aguardando resposta de terceiros"))
+assert g.perda_definitiva("Não respondeu mais", "cliente disse que desistiu") and not g.perda_definitiva(None, None)
 # copia de teste (so_whatsapp): sem OpenWA configurado nunca cai no Telegram (a nuvem ja manda la)
 _antes = {k: os.environ.pop(k, None) for k in ("OPENWA_URL", "OPENWA_SESSION_ID", "OPENWA_API_KEY", "WHATSAPP_GRUPO_TIME")}
 canal, erro = g.entregar("x", so_whatsapp=True)

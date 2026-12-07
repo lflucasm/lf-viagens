@@ -310,6 +310,14 @@ class VollyChat(object):
             })
         return linhas
 
+    def ultimas_mensagens(self, conversation_id, n=12):
+        """As n ultimas de UMA conversa (mais antiga primeiro), sem filtro de data: por conversation_id e rapido,
+        ja o filtro so por data (ou lote grande de conversas com janela longa) estoura timeout."""
+        url = "%s/rest/v1/messages?%s" % (self.cfg.chat_url, urllib.parse.urlencode({
+            "select": self.CAMPOS_MENSAGEM, "conversation_id": "eq." + conversation_id,
+            "order": "created_at.desc", "limit": n}))
+        return sorted((m for m in self._requisitar(url) or [] if not m.get("deleted_at")), key=lambda m: m["created_at"])
+
     def mensagens_recentes(self, dias=7):
         """Conversas com atividade nos ultimos `dias` + as mensagens delas
         no mesmo periodo. E o caminho pratico pra tempo de resposta/volume
