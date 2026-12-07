@@ -252,8 +252,10 @@ def coletar_crm(agora, desde):
         entrou = _ts(p.get("stage_entered_at")) or _ts(p.get("created_at"))
         resumo = {"id": q["id"][:8], "cliente": _primeiro(q.get("client_name")),
                   "titulo": q.get("title"), "valor": q.get("total_value"),
+                  # ex-equipe e quem nao atende (o dono) nao ficam com card: vira "Sem dono"
                   "responsavel": _primeiro(q.get("responsible_name")) if q.get("responsible_name")
-                  and _primeiro(q.get("responsible_name")).lower() not in EX_EQUIPE else None}
+                  and _primeiro(q.get("responsible_name")).lower() not in EX_EQUIPE
+                  and (not ATENDENTES or _primeiro(q.get("responsible_name")) in ATENDENTES) else None}
         if entrou and entrou >= desde and col == "ganho":
             mov["aprovados"].append(resumo)
         if entrou and entrou >= desde and col == "perdido":
