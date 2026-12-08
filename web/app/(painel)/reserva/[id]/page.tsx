@@ -105,7 +105,9 @@ export default async function PaginaReserva({
   const aplicando = Boolean(
     proposta?.pedido_em &&
       proposta.status === "proposta" &&
-      (!resultadoAplicacao.em || new Date(proposta.pedido_em) > new Date(resultadoAplicacao.em)),
+      (!resultadoAplicacao.em ||
+        new Date(proposta.pedido_em) > new Date(resultadoAplicacao.em) ||
+        resultadoAplicacao.simulado),
   );
 
   return (
@@ -227,12 +229,8 @@ export default async function PaginaReserva({
                   </>
                 }
                 aviso={
-                  proposta.status === "proposta" && !aplicando && resultadoAplicacao.em
-                    ? resultadoAplicacao.erro
-                      ? `Última tentativa não aplicou: ${resultadoAplicacao.erro}`
-                      : resultadoAplicacao.simulado
-                        ? `Simulação em ${dataHoraBrasilia(resultadoAplicacao.em)}: aplicaria exatamente esta correção (a gravação real ainda está desligada)`
-                        : null
+                  proposta.status === "proposta" && !aplicando && resultadoAplicacao.erro
+                    ? `Última tentativa não aplicou: ${resultadoAplicacao.erro}`
                     : null
                 }
               />

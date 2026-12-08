@@ -79,8 +79,8 @@ export async function dispararReconferencia(vooId: string, historicoId: number) 
 }
 
 // "Aplicar na Volly" numa proposta: grava a correcao no trecho da Volly
-// (aplicar-volly.yml / src/aplicar_volly_cloud.py). Enquanto a variavel
-// APLICAR_VOLLY do repositorio nao for "real", o robo so simula.
+// (aplicar-volly.yml / src/aplicar_volly_cloud.py). Sem a variavel
+// APLICAR_VOLLY=real no repositorio, o robo recusa com erro (nao simula).
 export async function dispararAplicacaoVolly(propostaId: number) {
   return dispararWorkflow("aplicar-volly.yml", { proposta_id: String(propostaId) });
 }

@@ -75,8 +75,8 @@ export async function marcarVerificado(formData: FormData) {
 /**
  * "Aplicar na Volly" numa proposta (27/09/2026): registra quem pediu (RPC
  * pedir_aplicacao_volly) e dispara aplicar-volly.yml, que confere de novo e
- * grava no trecho da Volly — ou só simula, enquanto a chave APLICAR_VOLLY do
- * GitHub não estiver "real". Falha do GitHub não desfaz o pedido; o bloco da
+ * grava no trecho da Volly (sem a chave APLICAR_VOLLY=real no GitHub, recusa
+ * com erro em vez de simular — 08/12/2026). Falha do GitHub não desfaz o pedido; o bloco da
  * proposta fica "Aplicando…" e o supervisor cobra.
  */
 export async function aplicarNaVolly(formData: FormData) {

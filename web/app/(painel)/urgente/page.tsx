@@ -56,7 +56,8 @@ async function carregarPropostasPendentes() {
     .order("criado_em", { ascending: false });
   return (data ?? []).map((p) => {
     const resultado = (p.resultado ?? {}) as { em?: string; simulado?: boolean; erro?: string };
-    const aplicando = !!p.pedido_em && (!resultado.em || p.pedido_em > resultado.em);
+    // clique que só simulou (chave desligada até 08/12/2026) volta pra fila do robô
+    const aplicando = !!p.pedido_em && (!resultado.em || p.pedido_em > resultado.em || !!resultado.simulado);
     return { ...p, resultado, aplicando };
   });
 }
@@ -140,11 +141,7 @@ export default async function PaginaUrgente() {
                   linkReserva
                   detalhe={<>Proposta de {horaBrasilia(p.criado_em)}</>}
                   aviso={
-                    p.resultado.erro
-                      ? `Última tentativa não aplicou: ${p.resultado.erro}`
-                      : p.resultado.simulado && p.resultado.em
-                        ? `Simulada em ${horaBrasilia(p.resultado.em)} (gravação real desligada)`
-                        : null
+                    p.resultado.erro && !p.aplicando ? `Última tentativa não aplicou: ${p.resultado.erro}` : null
                   }
                 />
               </li>

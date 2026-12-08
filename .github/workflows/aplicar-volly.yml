@@ -6,9 +6,10 @@ name: Aplicar na Volly (nuvem)
 # Ver src/aplicar_volly_cloud.py.
 #
 # CHAVE: so grava de verdade com a variavel do repositorio APLICAR_VOLLY=real
-# (Settings > Secrets and variables > Actions > Variables). Sem ela, roda em
-# simulacao: confere tudo e so avisa no Telegram o que gravaria. Ligada so
-# com o ok do proprietário (27/09/2026).
+# (Settings > Secrets and variables > Actions > Variables) NESTE repositorio
+# que roda o Actions. Sem ela o robo recusa com erro no card (ate 08/12/2026
+# simulava e mandava "Simulacao" no Telegram - a chave tinha ficado so no
+# repo privado). Ligada com o ok do proprietário (27/09/2026).
 #
 # concurrency: grupo compartilhado de quem autentica na Volly (refresh_token
 # giratorio de uso unico - ver 2026-09-17).

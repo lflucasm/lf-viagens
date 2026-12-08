@@ -4,9 +4,10 @@ Liberada pelo proprietário em 27/09/2026, com duas travas:
 
   1. clique humano: so roda quando alguem clica "Aplicar na Volly" na
      proposta (site -> RPC pedir_aplicacao_volly -> aplicar-volly.yml);
-  2. chave: sem a variavel APLICAR_VOLLY=real (GitHub Actions variable,
-     ligada so com o ok do proprietário) tudo roda em SIMULACAO - faz todas as
-     conferencias, monta exatamente o PATCH e so avisa "Aplicaria".
+  2. chave: so grava com a variavel APLICAR_VOLLY=real (GitHub Actions
+     variable). Em 08/12/2026 ela tinha ficado so no repo privado e todo
+     clique virava simulacao no Telegram: sem a chave agora NAO simula -
+     recusa com erro (o card mostra o motivo). --plano so imprime o PATCH.
 
 Receita copiada do proprio site da Volly (bundle lido em 27/09/2026, tela de
 reagendar trecho): ao mudar a partida, recalcula `reminder_date` = partida
@@ -132,9 +133,10 @@ def pendentes_de_aplicar(propostas):
     for p in propostas:
         if p.get("status") != "proposta" or not p.get("pedido_em"):
             continue
-        em = (p.get("resultado") or {}).get("em")
-        pedido, feito = _instante(p["pedido_em"]), _instante(em)
-        if feito is None or (pedido and pedido > feito):
+        resultado = p.get("resultado") or {}
+        pedido, feito = _instante(p["pedido_em"]), _instante(resultado.get("em"))
+        # simulacao nao conta como feito: o clique pediu pra gravar
+        if feito is None or (pedido and pedido > feito) or resultado.get("simulado"):
             fila.append(p)
     return sorted(fila, key=lambda p: p.get("pedido_em") or "")
 
@@ -265,7 +267,7 @@ def passageiros_do_voo(supabase_url, service_key, voo_id, reminder=None):
     return nomes or (reminder or {}).get("passenger_name") or ""
 
 
-def aplicar_uma(mf, url, key, token, chat, proposta, real, b):
+def aplicar_uma(mf, url, key, token, chat, proposta, real, b, plano=False):
     """Confere e aplica (ou simula) UMA proposta. Devolve "aplicada",
     "simulada" ou "erro". Sempre grava `resultado` na proposta."""
     proposta_id = proposta["id"]
@@ -274,7 +276,7 @@ def aplicar_uma(mf, url, key, token, chat, proposta, real, b):
     reminder = mf.buscar_reminder(proposta["voo_id"])
     nomes = passageiros_do_voo(url, key, proposta["voo_id"], reminder)
     agora = datetime.now(timezone.utc)
-    resultado = {"em": agora.isoformat(), "simulado": not real}
+    resultado = {"em": agora.isoformat(), "simulado": plano}
 
     def gravar(extra=None):
         dados = {"resultado": resultado}
@@ -291,6 +293,16 @@ def aplicar_uma(mf, url, key, token, chat, proposta, real, b):
         resultado["erro"] = trecho_aplicavel(reminder)
     else:
         divergentes = conferir_antes(reminder, campos)
+        if real and divergentes and not conferir_depois(reminder, campos):
+            # Volly ja tem o valor "para" (proposta repetida do mesmo voo ou
+            # correcao feita a mao): nada a gravar, so fecha o card
+            resultado["ja_estava"] = True
+            gravar({"status": "aplicada", "aplicado_em": agora.isoformat()})
+            print("  #%d ja estava assim na Volly" % proposta_id)
+            alertas.enviar_telegram(token, chat,
+                "✅ <b>Já estava assim na Volly</b> — %s\n🖥️ <a href=\"%s\">ver no painel</a>"
+                % (_resumo(proposta, nomes), html.escape(link, quote=True)))
+            return "aplicada"
         if divergentes:
             resultado["erro"] = "a Volly mudou desde a proposta: " + "; ".join(
                 "%s esperado %s, esta %s" % d for d in divergentes)
@@ -298,6 +310,10 @@ def aplicar_uma(mf, url, key, token, chat, proposta, real, b):
             patch = montar_patch(reminder, campos, agora)
             resultado["patch"] = patch
             resultado["antes"] = {c: reminder.get(c) for c in patch if c != "updated_at"}
+
+    if "erro" not in resultado and not real and not plano:
+        resultado["erro"] = ("gravacao na Volly desligada (falta APLICAR_VOLLY=real no "
+                             "repositorio do GitHub Actions)")
 
     if "erro" in resultado:
         print("  #%d NAO aplicado: %s" % (proposta_id, resultado["erro"]))
@@ -310,12 +326,8 @@ def aplicar_uma(mf, url, key, token, chat, proposta, real, b):
 
     print("  #%d PATCH reminders %s: %s" % (proposta_id, reminder["id"], resultado["patch"]))
     if not real:
-        gravar()
-        print("  (simulacao: nada gravado na Volly)")
-        alertas.enviar_telegram(token, chat,
-            "🧪 <b>Simulação — aplicaria na Volly</b>: %s\n<i>Nada foi gravado.</i>\n"
-            "🖥️ <a href=\"%s\">ver no painel</a>"
-            % (_resumo(proposta, nomes), html.escape(link, quote=True)))
+        # --plano: so mostra o PATCH no log; nada no banco nem no Telegram
+        print("  (--plano: nada gravado)")
         return "simulada"
 
     financeiro_antes = retrato_financeiro(mf, reminder.get("emission_id"))
@@ -394,7 +406,7 @@ def main():
         contagem = {}
         for proposta in fila:
             try:
-                situacao = aplicar_uma(mf, url, key, token, chat, proposta, real, b)
+                situacao = aplicar_uma(mf, url, key, token, chat, proposta, real, b, plano)
             except Exception as erro:
                 # uma proposta ruim nao trava a fila; a quebra vai pro Telegram
                 situacao = "erro"
