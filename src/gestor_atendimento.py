@@ -852,6 +852,10 @@ def partes(texto, limite=3400):
 WA_PAUSA_S = (25, 50)  # segundos entre mensagens no WhatsApp (sorteado a cada envio)
 
 
+# copia do Mac: falha ja no envio (parte do grupo pode ter recebido) -> o runner NAO repete, senao duplica
+FALHOU_NO_ENVIO = 3
+
+
 class EntregaFalhouError(Exception):
     pass
 
@@ -982,6 +986,8 @@ def main():
             return
         canal, erro = entregar(msgs, so_whatsapp=a.copia_whatsapp)
         print("entrega:", canal or "FALHOU (%s)" % erro)
+        if not canal and a.copia_whatsapp:
+            sys.exit(FALHOU_NO_ENVIO)
         if not canal:
             raise EntregaFalhouError(erro)
         return
@@ -1010,7 +1016,7 @@ def main():
         canal, erro = entregar(msgs, so_whatsapp=True)
         print("copia-whatsapp:", canal or "FALHOU (%s)" % erro, "- nada gravado")
         if not canal:
-            raise EntregaFalhouError(erro)
+            sys.exit(FALHOU_NO_ENVIO)
         return
     canal, erro = entregar(msgs)
     print("entrega:", canal or "FALHOU (%s)" % erro)
