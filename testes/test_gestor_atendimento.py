@@ -49,13 +49,11 @@ r = g.conferir_previsoes(linhas, sit)
 assert r["placar"]["chance_70_ou_mais"] == {"n": 2, "fecharam": 1, "perderam": 1}
 assert r["placar"]["chance_abaixo_70"] == {"n": 1, "fecharam": 0, "perderam": 0}
 
-# saida da IA: previsao de card inexistente cai, chance limitada a 0-100
-msg, prev, apr = g.validar({"mensagem": " oi ", "aprendizados": "", "previsoes": [
-    {"quote_id": "aaaaaaaa", "cliente": "Ana", "chance_pct": 130, "motivo": ""},
-    {"quote_id": "inventad", "cliente": "X", "chance_pct": 90, "motivo": ""}]}, {"aaaaaaaa"})
-assert msg == "oi" and [p["chance_pct"] for p in prev] == [100] and apr == ""
+# saida da IA: topo obrigatorio
+topo, rod, its, apr = g.validar({"topo": " oi ", "rodape": "", "itens": [{"id": "x"}], "aprendizados": ""})
+assert topo == "oi" and rod == "" and its == [{"id": "x"}] and apr == ""
 try:
-    g.validar({"mensagem": "  ", "previsoes": [], "aprendizados": ""}, set())
+    g.validar({"topo": "  ", "itens": [], "rodape": "", "aprendizados": ""})
     raise AssertionError("mensagem vazia deveria falhar")
 except ValueError:
     pass
@@ -107,10 +105,10 @@ es = [{"contato": "Bia Souza", "card": None, "horas_esperando": 4, "ultimo_do_ti
       {"contato": "Rui", "card": None, "horas_esperando": 6, "ultimo_do_time": "EQUIPE(celular)"},
       {"contato": "Edu", "card": None, "horas_esperando": 2, "ultimo_do_time": None}]
 m = g.checagem_meio(cs, es)
-assert "👤 *Ana*" in m and "*Zé* (NAT > SP) · cotação nova sem atendimento há 5h" in m
+assert "👤 *Ana*" in m and "• *Zé* · NAT > SP\n👉 Responder agora (cotação nova parada há 5h)" in m
 assert "Li" not in m and "Velho" not in m and "Edu" not in m                       # novo demais, velho demais, espera curta
-assert "👤 *Carla*" in m and "*Bia* (sem card no CRM)" in m                         # primeiro nome, dono = quem falou por ultimo
-assert "👥 *Sem dono*" in m and "*Rui*" in m and "alguém do time assume" in m      # celular nao e dono
+assert "👤 *Carla*" in m and "*Bia* · sem card no CRM" in m                         # primeiro nome, dono = quem falou por ultimo
+assert "👥 *Sem dono*" in m and "*Rui*" in m and "👉 Assumir e responder (cliente esperando há 6h)" in m      # celular nao e dono
 assert g.checagem_meio({}, []) is None
 # dono do negocio nao e atendente -> Sem dono; espera acima de 48h fica para o briefing; mesmo cliente 1 vez
 m2 = g.checagem_meio({"9": {"id": "c9", "cliente": "Nina", "coluna": "Follow-Up", "titulo": "T", "responsavel": "Lucas"}},
@@ -137,8 +135,8 @@ cards_pv = [{"cliente": "Ivo", "titulo": "NAT > SP", "embarque": "08/12 21:30", 
 conv_pv = [{"contato": "Rita", "tipos": ["Reembolso"], "card": "SP > MIA", "embarque_em_dias": 40, "horas_esperando": 5.2},
            {"contato": "Leo", "tipos": ["Sem etiqueta"], "card": "NAT > SP", "embarque_em_dias": 1.4, "horas_esperando": None}]
 b = g.bloco_pos_venda(cards_pv, conv_pv)
-assert b.startswith("🛎️ *Pós-venda*") and "*Rita* (SP > MIA) · Reembolso · esperando há 5h → abrir o pedido" in b
-assert "etiquetar com PV" in b and "embarca amanhã" in b
+assert b.startswith("🛎️ *Pós-venda*") and "• *Rita* · SP > MIA · Reembolso · esperando há 5h\n👉 Abrir o pedido" in b
+assert "etiqueta PV" in b and "embarca amanhã" in b
 assert b.index("Rita") < b.index("Leo")
 # embarque/check-in/viajando ficam no CRM: so entram clientes pedindo algo
 assert "Embarque em" not in b and "Viajando" not in b and "Gil" not in b and "Eva" not in b and "ABC123" not in b
@@ -158,5 +156,46 @@ _antes = {k: os.environ.pop(k, None) for k in ("OPENWA_URL", "OPENWA_SESSION_ID"
 canal, erro = g.entregar("x", so_whatsapp=True)
 assert canal is None and "OpenWA" in erro
 os.environ.update({k: v for k, v in _antes.items() if v is not None})
+
+# fila por pessoa e secao: ninguem some, cada cliente 1 vez, 3 por secao + "Na fila" da propria secao
+g.ATENDENTES, g.EX_EQUIPE = ["Ana", "Bia"], set()
+def _k(i, cli, col, dono, dias=1, **kw):
+    return dict({"id": i, "cliente": cli, "client_id": cli, "titulo": "T" + i, "coluna": col, "responsavel": dono,
+                 "dias_na_coluna": dias, "valor": 1000 * int(i[1:]), "followup": None}, **kw)
+cs = {k: c for k, c in ((c["id"], c) for c in [
+    _k("c1", "Ana1", "Emissão", "Ana"), _k("c2", "Ze", "Follow-Up", "Ana", 9), _k("c3", "Ze", "Monitoramento", "Ana", 2),
+    _k("c4", "Lu", "Follow-Up", "Ana"), _k("c5", "Mo", "Follow-Up", "Ana"), _k("c6", "Ni", "Follow-Up", "Ana"),
+    _k("c7", "Ot", "Proposta Enviada", "Ana"), _k("c8", "Pa", "Monitoramento", "Ana", 30, puxar_por="Bia"),
+    _k("c9", "Qu", "Aguardando Atendimento", None), _k("c10", "Ra", "Perdido Recente", None, followup="agendado 2099-01-01"),
+    _k("c11", "Sa", "Monitoramento", "Ana", esperando_h=5)])}
+g.unir_por_cliente(cs)
+assert "c3" not in cs and cs["c2"]["cards_do_cliente"] == 2                       # Ze: fica o follow-up, 1 vez so
+its = g.itens_da_fila(cs, [{"id": "conv-1", "contato": "tia", "horas_esperando": 4, "dono": None},
+                           {"id": "conv-2", "contato": "Fornecedor", "dono": None}])
+assert "c10" not in {i["id"] for i in its}                                        # perdido recente agendado: em dia
+ia = [{"id": "c7", "assunto": "NAT → SP", "acao": "ligar e fechar o pagamento.", "motivo": "pediu para emitir",
+       "secao": "fechar", "chance_pct": 85, "prioridade": 90},
+      {"id": "c2", "assunto": "x", "acao": "y", "motivo": "z", "secao": "ignorar", "chance_pct": None, "prioridade": 1},
+      {"id": "c4", "assunto": "a", "acao": "b", "motivo": "c", "secao": "novas", "chance_pct": None, "prioridade": 50},
+      {"id": "conv-2", "assunto": "", "acao": "", "motivo": "", "secao": "ignorar", "chance_pct": None, "prioridade": 0}]
+its = g.aplicar_ia(its, ia)
+sec = {i["id"]: i["secao"] for i in its}
+assert sec["c7"] == "fechar" and sec["c2"] == "demais" and sec["c4"] == "followups"  # card nao e ignorado; coluna manda
+assert sec["c8"] == "puxar" and sec["c11"] == "followups" and "conv-2" not in sec and sec["conv-1"] == "novas"
+assert g.previsoes_dos_itens(its) == [{"quote_id": "c7", "cliente": "Ot", "chance_pct": 85, "motivo": "pediu para emitir"}]
+txt = g.arrumar_espacos(g.montar_blocos(its, ["Ana", "Bia"], {"Ana": 38000}))
+for cli in ("Ana1", "Ze", "Lu", "Mo", "Ni", "Ot", "Pa", "Qu", "Sa", "Tia"):
+    assert txt.count("*%s*" % cli) + txt.count(" %s," % cli) + txt.count(" %s\n" % cli) + txt.endswith(" " + cli) == 1, (cli, txt)
+assert "👤 *Ana* · 7 clientes · R$ 38 mil em jogo" in txt and "👤 *Bia* · 1 cliente" in txt
+assert "• *Ot* · NAT → SP · R$ 7 mil · 🔥 85%\n👉 Ligar e fechar o pagamento (pediu para emitir)" in txt
+assert "➕ *Na fila (1)*:" in txt and "🤝 *Puxar do Ana (se tiver folga)*" in txt and "👥 *Sem dono*" in txt
+assert txt.index("1️⃣ 💰") < txt.index("2️⃣ 🔁") < txt.index("3️⃣ 🧹") < txt.index("👤 *Bia*") and "(Emissão há 1 dia)" in txt
+assert "\n👥 *Sem dono* · quem tiver folga assume e troca o responsável no CRM\n🌤️ *Depois*\n1️⃣ 🆕" in txt
+assert g.montar_blocos([], ["Ana"], {}) == "👤 *Ana* · tudo em dia ✅"
+assert (g._reais(850), g._reais(3600), g._reais(38200), g._reais(0), g._reais(None)) == ("R$ 850", "R$ 3,6 mil", "R$ 38 mil", "", "")
+# telegram: divide em blocos sem cortar nada
+longo = "☀️ topo\n\n" + "\n\n".join("👤 *P%d*\n" % i + "\n\n".join("• linha %d %s" % (j, "x" * 80) for j in range(12)) for i in range(4))
+ps = g.partes(longo, 1500)
+assert all(len(p) <= 1500 for p in ps) and "\n\n".join(ps) == longo and len(ps) > 1
 
 print("ok")

@@ -185,6 +185,37 @@ def _acionavel(c):
     return c["coluna"] != "Perdido Recente" or (c.get("followup") or "").startswith(("atrasado", "hoje"))
 
 
+SECOES = (("fechar", "💰 *Fechar hoje*"), ("followups", "🔁 *Follow-ups*"), ("novas", "🆕 *Novas cotações*"),
+          ("monitoramento", "👀 *Monitoramento*"), ("demais", "🧹 *Atualizar o CRM*"))
+SECOES_IA = ("fechar", "followups", "novas", "monitoramento", "demais", "aguardar", "ignorar")
+POR_SECAO = 3  # clientes com acao escrita por secao; o resto vai na linha "Na fila" da propria secao
+
+
+def secao_do_card(c):
+    """Secao pela coluna do CRM (o codigo decide; a IA so pode subir para 'fechar' ou mandar para 'demais'/'aguardar')."""
+    if c["coluna"] == "Emissão":
+        return "fechar"
+    if c.get("esperando_h"):
+        return "followups"
+    if c["coluna"] in ("Aguardando Atendimento", "Em Cotação"):
+        return "novas"
+    return "monitoramento" if c["coluna"] == "Monitoramento" else "followups"
+
+
+def unir_por_cliente(cards):
+    """Mesmo cliente com 2+ cards abertos aparece 1 vez: fica o acionavel da secao mais urgente; os outros saem do dict."""
+    rank = {s: i for i, (s, _) in enumerate(SECOES)}
+    grupos = defaultdict(list)
+    for k, c in cards.items():
+        grupos[c.get("client_id") or k].append(k)
+    for ks in grupos.values():
+        if len(ks) > 1:
+            ks.sort(key=lambda k: (not _acionavel(cards[k]), rank[secao_do_card(cards[k])], -float(cards[k].get("valor") or 0)))
+            cards[ks[0]]["cards_do_cliente"] = len(ks)
+            for k in ks[1:]:
+                del cards[k]
+
+
 def equilibrar(cards, atendentes):
     """SUGERE passar cards parados (follow-up, monitoramento, recuperacao) de quem tem mais tarefas para quem
     tem menos, ate a diferenca ser de 1. So marca `puxar_por` no card: o responsavel segue o do CRM e o
@@ -425,20 +456,24 @@ def coletar_chat(agora, desde, cards, fone_cliente, pos_venda=None):
                                 (m.get("body") or "[%s]" % (m.get("media_type") or "mídia"))[:280])
                  for m in ms[-MSGS_POR_CONVERSA:]]
         cid = card_do_cliente.get(fone_cliente.get(_fone(contato.get("phone"))))
-        if cid:
-            cards[cid]["conversa"] = texto
-        elif any(_papel(m, nomes) == "CLIENTE" for m in ms):
-            sem_card.append({"contato": nome, "etiquetas": _tags(c), "conversa": texto,
-                             "followup_da_luna": luna.get(c["id"])})
         reais = [m for m in ms if _papel(m, nomes) not in ("NOTA", "AUTOMACAO")]  # automacao nao e resposta
         ultima = reais[-1] if reais else None
-        if ultima and ultima.get("direction") == "in":
-            h = _horas(_ts(ultima["created_at"]), agora)
-            if h is not None and h >= 0.5:
-                quem = [_papel(m, nomes) for m in reais if _papel(m, nomes).startswith("EQUIPE") and _papel(m, nomes) != "EQUIPE(ex-membro)"]
-                esperando.append({"contato": nome, "card": cid[:8] if cid else None, "horas_esperando": h,
-                                  "ultimo_do_time": quem[-1] if quem else None,
-                                  "luna_retoma_em": (luna.get(c["id"]) or {}).get("proximo_contato")})
+        h = _horas(_ts(ultima["created_at"]), agora) if ultima and ultima.get("direction") == "in" else None
+        h = h if h is not None and h >= 0.5 else None
+        quem = [_papel(m, nomes) for m in reais if _papel(m, nomes).startswith("EQUIPE") and _papel(m, nomes) != "EQUIPE(ex-membro)"]
+        if cid:
+            cards[cid]["conversa"] = texto
+            if h:
+                cards[cid]["esperando_h"] = h
+        elif any(_papel(m, nomes) == "CLIENTE" for m in ms):
+            ult = quem[-1][7:-1] if quem else None  # "EQUIPE(Ana)" -> "Ana"; so atendente vira dono
+            sem_card.append({"id": "conv-" + c["id"][:8], "contato": nome, "etiquetas": _tags(c), "conversa": texto,
+                             "horas_esperando": h, "dono": ult if ult in ATENDENTES else None,
+                             "followup_da_luna": luna.get(c["id"])})
+        if h:
+            esperando.append({"contato": nome, "card": cid[:8] if cid else None, "horas_esperando": h,
+                              "ultimo_do_time": quem[-1] if quem else None,
+                              "luna_retoma_em": (luna.get(c["id"]) or {}).get("proximo_contato")})
     esperando.sort(key=lambda x: -x["horas_esperando"])
     historico_antigo(vc, agora, cards, fone_cliente, nomes)
     return sem_card, esperando, metricas_time(msgs, nomes), agenda_luna, len(enviados), conversas_pv
@@ -465,14 +500,16 @@ def conferir_previsoes(linhas, situacao):
 
 SCHEMA = {
     "type": "object", "additionalProperties": False,
-    "required": ["mensagem", "previsoes", "aprendizados"],
+    "required": ["topo", "itens", "rodape", "aprendizados"],
     "properties": {
-        "mensagem": {"type": "string"},
-        "previsoes": {"type": "array", "items": {
+        "topo": {"type": "string"},
+        "itens": {"type": "array", "items": {
             "type": "object", "additionalProperties": False,
-            "required": ["quote_id", "cliente", "chance_pct", "motivo"],
-            "properties": {"quote_id": {"type": "string"}, "cliente": {"type": "string"},
-                           "chance_pct": {"type": "integer"}, "motivo": {"type": "string"}}}},
+            "required": ["id", "assunto", "acao", "motivo", "secao", "chance_pct", "prioridade"],
+            "properties": {"id": {"type": "string"}, "assunto": {"type": "string"}, "acao": {"type": "string"},
+                           "motivo": {"type": "string"}, "secao": {"type": "string", "enum": list(SECOES_IA)},
+                           "chance_pct": {"type": ["integer", "null"]}, "prioridade": {"type": "integer"}}}},
+        "rodape": {"type": "string"},
         "aprendizados": {"type": "string"},
     },
 }
@@ -485,8 +522,8 @@ def pensar(dados, turno, semanal, aprendizados, agora):
     rodada = {"manha": "Briefing da manhã (08h)", "noite": "Resumo do fim do dia (20h30)"}[turno]
     pedido = (
         "Rodada: %s%s. Agora: %s (Brasília).\n"
-        "Escreva a mensagem do grupo no formato desta rodada. Em `previsoes`, liste todo lead que você "
-        "chamou de quente ou quase lá, com o `id` do card e a chance em %%. `aprendizados`: vazio, "
+        "Escreva `topo` e `rodape` no formato desta rodada e, em `itens`, exatamente um item para cada id de "
+        "`itens_para_escrever` (o sistema monta os blocos por pessoa e as filas com eles). `aprendizados`: vazio, "
         "exceto na rodada semanal.\n\nDADOS:\n%s" % (
             rodada, " + rodada semanal" if semanal else "",
             agora.astimezone(BRT).strftime("%A %d/%m/%Y %H:%M"),
@@ -505,7 +542,7 @@ def pensar(dados, turno, semanal, aprendizados, agora):
         return json.loads(json.loads(r.read().decode())["choices"][0]["message"]["content"])
 
 
-CABECALHOS = ("⚡", "🛎️", "💬", "🚨", "📅", "🧳", "🤝", "1️⃣", "2️⃣", "3️⃣", "4️⃣", "5️⃣", "🌅", "🌤️", "➕", "👥", "🤖", "👤", "📊", "⏱️", "🎯", "🌙", "👏", "💡", "🧭")
+CABECALHOS = ("⚡", "🛎️", "💬", "🚨", "📅", "🧳", "🤝", "1️⃣", "2️⃣", "3️⃣", "4️⃣", "5️⃣", "🌅", "🌤️", "➕", "⏳", "👥", "🤖", "👤", "📊", "⏱️", "🎯", "🌙", "👏", "💡", "🧭")
 
 
 def arrumar_espacos(msg):
@@ -516,18 +553,146 @@ def arrumar_espacos(msg):
         linha = linha.rstrip()
         if not linha:
             continue
-        if linha.startswith("👤"):
+        if linha.startswith(("👤", "👥")):
             n = 0
         elif re.match(r"[1-5]\ufe0f\u20e3", linha):  # numeracao 1, 2, 3 sempre seguida, mesmo sem secao no meio
             n += 1
             linha = "%d\ufe0f\u20e3%s" % (n, linha[3:])
         ant = saida[-1] if saida else ""
-        if ant and ((linha.startswith("• ") and ant.startswith("• "))
+        if ant and ((linha.startswith("• ") and ant.startswith(("• ", "👉")))
                     or linha.startswith("👤")
-                    or (linha.startswith(CABECALHOS) and not ant.startswith(("👤", "🌅", "🌤️")))):
+                    or (linha.startswith(CABECALHOS) and not ant.startswith(("👤", "👥", "🌅", "🌤️")))):
             saida.append("")
         saida.append(linha)
     return "\n".join(saida)
+
+
+def _nome(s):
+    s = (s or "?").strip()
+    return s[:1].upper() + s[1:]
+
+
+def _limpo(t, teto):
+    """Texto da IA (nao confiavel) numa linha so, sem negrito solto nem ponto final, com teto de tamanho."""
+    t = re.sub(r"\s+", " ", str(t or "")).replace("*", "").strip().rstrip(".")
+    return t if len(t) <= teto else t[:teto - 1].rstrip() + "…"
+
+
+def _reais(v):
+    """850 -> 'R$ 850'; 3600 -> 'R$ 3,6 mil'; 38000 -> 'R$ 38 mil'; vazio/zero -> ''."""
+    v = float(v or 0)
+    if v <= 0:
+        return ""
+    if v < 1000:
+        return "R$ %d" % round(v)
+    return ("R$ %.1f mil" % (v / 1000)).replace(".0 mil", " mil").replace(".", ",") if v < 10000 else "R$ %d mil" % round(v / 1000)
+
+
+def itens_da_fila(cards, sem_card):
+    """Todo card acionavel e toda conversa sem card viram 1 item com dono e secao decididos aqui, no codigo.
+    Dono: quem vai puxar (sugestao) > responsavel do CRM > None ('Sem dono')."""
+    itens = []
+    for c in cards.values():
+        if _acionavel(c):
+            itens.append({"id": c["id"], "tipo": "card", "cliente": c["cliente"], "assunto": c.get("titulo"),
+                          "valor": c.get("valor"), "secao": secao_do_card(c),
+                          "dono": c.get("puxar_por") or c.get("responsavel"),
+                          "puxar_de": c["responsavel"] if c.get("puxar_por") else None,
+                          "cards": c.get("cards_do_cliente"), "dias": c.get("dias_na_coluna") or 0,
+                          "motivo": "%s há %d dia%s" % (c["coluna"], c["dias_na_coluna"], "" if c["dias_na_coluna"] == 1 else "s")
+                          if c.get("dias_na_coluna") is not None else c["coluna"]})
+    for s in sem_card:
+        itens.append({"id": s["id"], "tipo": "conversa", "cliente": s["contato"], "assunto": "sem card no CRM",
+                      "valor": None, "secao": "novas", "dono": s.get("dono"), "puxar_de": None, "cards": None, "dias": 0,
+                      "motivo": "esperando há %dh" % s["horas_esperando"] if s.get("horas_esperando") else "conversa sem card"})
+    return itens
+
+
+def aplicar_ia(itens, ia):
+    """A IA escreve assunto/acao/motivo/chance/prioridade e pode: subir card para 'fechar', mandar para 'demais'
+    (so atualizar o CRM) ou 'aguardar' (cliente pediu data). So conversa sem card pode ser ignorada (nao e lead).
+    Item que a IA esqueceu sai com texto padrao: nenhum cliente some da mensagem."""
+    por_id = {x.get("id"): x for x in ia or []}
+    saida = []
+    for it in itens:
+        r = por_id.get(it["id"]) or {}
+        s = r.get("secao") if r.get("secao") in SECOES_IA else it["secao"]
+        if it["tipo"] == "card":
+            s = "demais" if s == "ignorar" else s if s in ("fechar", "demais", "aguardar") else it["secao"]
+            if it["puxar_de"]:
+                s = "puxar"
+        if s == "ignorar":
+            continue
+        ch = r.get("chance_pct")
+        saida.append(dict(it, secao=s, assunto=_limpo(r.get("assunto"), 40) or _limpo(it["assunto"], 40),
+                          acao=_limpo(r.get("acao"), 90) or ("ler a conversa e responder" if it["tipo"] == "conversa"
+                                                             else "abrir a conversa e definir o próximo passo"),
+                          motivo=_limpo(r.get("motivo"), 70) or it["motivo"],
+                          chance=max(0, min(100, int(ch))) if isinstance(ch, (int, float)) and ch > 0 else None,
+                          prioridade=r["prioridade"] if isinstance(r.get("prioridade"), int) else -1))
+    return saida
+
+
+def _item(it):
+    """2 linhas: quem/o que/quanto e, embaixo, o que fazer (e por que)."""
+    topo = " · ".join(x for x in ("*%s*" % _nome(it["cliente"]), it.get("assunto"), _reais(it.get("valor")),
+                                  "🔥 %d%%" % it["chance"] if it.get("chance") else "",
+                                  "%d cards" % it["cards"] if (it.get("cards") or 0) > 1 else "") if x)
+    acao = _nome(it["acao"])
+    return ["• " + topo, "👉 %s (%s)" % (acao, it["motivo"]) if it.get("motivo") else "👉 " + acao]
+
+
+def _secao(titulo, lista):
+    """Ate POR_SECAO clientes com acao; os demais desta secao na linha 'Na fila', na ordem de atendimento."""
+    lista = sorted(lista, key=lambda x: (-x["prioridade"], -(x["dias"] or 0)))
+    linhas = [titulo]
+    for it in lista[:POR_SECAO]:
+        linhas += _item(it)
+    if len(lista) > POR_SECAO:
+        linhas.append("➕ *Na fila (%d)*: %s" % (len(lista) - POR_SECAO, ", ".join(_nome(x["cliente"]) for x in lista[POR_SECAO:])))
+    return linhas
+
+
+def bloco_pessoa(cabecalho, itens):
+    por = defaultdict(list)
+    for it in itens:
+        por[it["secao"]].append(it)
+    linhas, n = [cabecalho], 0
+    for fase, secoes in (("🌅 *Comece por aqui*", SECOES[:2]), ("🌤️ *Depois*", SECOES[2:])):
+        presentes = [(s, t) for s, t in secoes if por[s]]
+        if presentes:
+            linhas.append(fase)
+        for s, t in presentes:
+            n += 1
+            linhas += _secao("%d️⃣ %s" % (n, t), por[s])
+    for de in sorted({it["puxar_de"] for it in por["puxar"]}):
+        linhas += _secao("🤝 *Puxar do %s (se tiver folga)*" % de, [it for it in por["puxar"] if it["puxar_de"] == de])
+    if por["aguardar"]:
+        linhas.append("⏳ *Não abordar antes da data combinada*: " + ", ".join(
+            "%s (%s)" % (_nome(it["cliente"]), it["motivo"]) for it in por["aguardar"]))
+    return linhas
+
+
+def montar_blocos(itens, atendentes, em_jogo):
+    """Um bloco por atendente (quem tem mais, primeiro) e o 'Sem dono'. Cada cliente aparece uma vez."""
+    por_dono = defaultdict(list)
+    for it in itens:
+        por_dono[it["dono"]].append(it)
+    pessoas = [a for a in atendentes if a.lower() not in EX_EQUIPE]
+    pessoas += [p for p in por_dono if p and p not in pessoas]
+    pessoas.sort(key=lambda p: -len(por_dono[p]))
+    linhas = []
+    for p in pessoas:
+        qtd = sum(it["secao"] != "aguardar" for it in por_dono[p])
+        if not qtd and not por_dono[p]:
+            linhas.append("👤 *%s* · tudo em dia ✅" % p)
+            continue
+        cab = " · ".join(x for x in ("👤 *%s*" % p, "%d cliente%s" % (qtd, "" if qtd == 1 else "s"),
+                                     "%s em jogo" % _reais(em_jogo.get(p)) if _reais(em_jogo.get(p)) else "") if x)
+        linhas += bloco_pessoa(cab, por_dono[p])
+    if por_dono[None]:
+        linhas += bloco_pessoa("👥 *Sem dono* · quem tiver folga assume e troca o responsável no CRM", por_dono[None])
+    return "\n".join(linhas)
 
 
 ESPERA_NOVA_H, ESPERA_H, TETO_H, ITENS_POR_PESSOA = 2, 3, 48, 6
@@ -549,15 +714,15 @@ def bloco_pos_venda(cards, conversas, turno="manha"):
         linhas.append("💬 *Clientes pedindo*")
         for c in pedidos[:PV_ITENS]:
             tipos = " + ".join(c["tipos"])
-            acao = "ver o pedido, responder e etiquetar com PV (tipo)" if c["tipos"] == ["Sem etiqueta"] \
+            acao = "ver o pedido, responder e pôr a etiqueta PV do tipo" if c["tipos"] == ["Sem etiqueta"] \
                 else PV_ACAO[next(t for t in c["tipos"] if t in PV_ACAO)]
             esp = " · esperando há %dh" % round(c["horas_esperando"]) if c.get("horas_esperando") else ""
             emb = " · embarca %s" % _quando(c["embarque_em_dias"]) if c.get("embarque_em_dias") is not None \
                 and c["embarque_em_dias"] <= 7 else ""
-            linhas.append("• *%s* (%s) · %s%s%s → %s" % (c["contato"], c.get("card") or "sem card no pós-venda",
-                                                         tipos, esp, emb, acao))
+            linhas += ["• *%s* · %s · %s%s%s" % (c["contato"], c.get("card") or "sem card no pós-venda", tipos, esp, emb),
+                       "👉 " + _nome(acao)]
         if len(pedidos) > PV_ITENS:
-            linhas.append("➕ %d na fila: %s" % (len(pedidos) - PV_ITENS, ", ".join(c["contato"] for c in pedidos[PV_ITENS:])))
+            linhas.append("➕ *Na fila (%d)*: %s" % (len(pedidos) - PV_ITENS, ", ".join(c["contato"] for c in pedidos[PV_ITENS:])))
     if not linhas:
         return ""
     return arrumar_espacos("\n".join(["🛎️ *Pós-venda*" + (" · %s" % POS_VENDA_DONO if POS_VENDA_DONO else "")] + linhas))
@@ -595,12 +760,12 @@ def checagem_meio(cards, esperando, conversas_pv=()):
             vistos.add(card["id"])
         itens[dono(card, e.get("ultimo_do_time"))].append((
             e["horas_esperando"], _primeiro(e.get("contato")),
-            (card or {}).get("titulo") or "sem card no CRM", "esperando resposta"))
+            (card or {}).get("titulo") or "sem card no CRM", "cliente esperando"))
     for c in cards.values():
         h = c.get("horas_na_coluna")
         if c["coluna"] == "Aguardando Atendimento" and c["id"] not in vistos and h is not None \
                 and ESPERA_NOVA_H <= h <= TETO_H:
-            itens[c.get("responsavel")].append((h, c["cliente"], c.get("titulo") or "cotação nova", "cotação nova sem atendimento"))
+            itens[c.get("responsavel")].append((h, c["cliente"], c.get("titulo") or "cotação nova", "cotação nova parada"))
     pv = [c for c in conversas_pv if (c.get("horas_esperando") or 0) >= PV_ESPERA_MEIO_H]
     if not itens and not pv:
         return None
@@ -612,14 +777,16 @@ def checagem_meio(cards, esperando, conversas_pv=()):
             if it[1].lower() not in nomes:
                 nomes.add(it[1].lower())
                 unicos.append(it)
-        acao = " → alguém do time assume" if pessoa is None else ""
-        linhas = ["• *%s* (%s) · %s há %dh%s" % (n, a, t, h, acao) for h, n, a, t in unicos[:ITENS_POR_PESSOA]]
+        acao = "Assumir e responder" if pessoa is None else "Responder agora"
+        linhas = []
+        for h, n, a, t in unicos[:ITENS_POR_PESSOA]:
+            linhas += ["• *%s* · %s" % (n, a), "👉 %s (%s há %dh)" % (acao, t, h)]
         if len(unicos) > ITENS_POR_PESSOA:
-            linhas.append("➕ %d na fila: %s" % (len(unicos) - ITENS_POR_PESSOA,
-                                                ", ".join(x[1] for x in unicos[ITENS_POR_PESSOA:])))
-        return ["👤 *%s*" % pessoa if pessoa else "👥 *Sem dono*"] + linhas
+            linhas.append("➕ *Na fila (%d)*: %s" % (len(unicos) - ITENS_POR_PESSOA,
+                                                    ", ".join(x[1] for x in unicos[ITENS_POR_PESSOA:])))
+        return ["👤 *%s*" % pessoa if pessoa else "👥 *Sem dono* · quem tiver folga assume"] + linhas
 
-    texto = ["⚡ *Checagem das 13h30*: cliente esperando é venda esfriando, responda agora"]
+    texto = ["⚡ *Checagem das 13h30* · responda agora, do mais antigo para o mais novo: cliente esperando é venda esfriando"]
     for pessoa, lista in sorted(itens.items(), key=lambda kv: (kv[0] is None, -len(kv[1]))):
         texto += bloco(pessoa, lista)
     return inserir_bloco(arrumar_espacos("\n".join(texto)), bloco_pos_venda([], pv))
@@ -634,15 +801,33 @@ def linha_equilibrio(msg, sugestoes):
     return arrumar_espacos("\n".join(linhas[:pos] + [linha] + linhas[pos:]))
 
 
-def validar(saida, ids_validos):
-    """Saida da IA e dado nao confiavel: previsao so de card que existe,
-    chance entre 0 e 100, mensagem nao vazia e no tamanho do WhatsApp."""
-    msg = (saida.get("mensagem") or "").strip()
-    if not msg:
-        raise ValueError("IA devolveu mensagem vazia")
-    prev = [dict(p, chance_pct=max(0, min(100, int(p["chance_pct"]))))
-            for p in saida.get("previsoes") or [] if p.get("quote_id") in ids_validos]
-    return arrumar_espacos(msg)[:3800], prev, (saida.get("aprendizados") or "").strip()
+def validar(saida):
+    """Saida da IA e dado nao confiavel: topo obrigatorio, topo/rodape com teto. Os itens so valem para ids
+    que o codigo montou (aplicar_ia) e as previsoes saem deles (previsoes_dos_itens)."""
+    topo = (saida.get("topo") or "").strip()
+    if not topo:
+        raise ValueError("IA devolveu topo vazio")
+    return topo[:1500], (saida.get("rodape") or "").strip()[:2500], saida.get("itens") or [], \
+        (saida.get("aprendizados") or "").strip()
+
+
+def previsoes_dos_itens(itens):
+    return [{"quote_id": it["id"], "cliente": it["cliente"], "chance_pct": it["chance"], "motivo": it["motivo"]}
+            for it in itens if it["tipo"] == "card" and it.get("chance")]
+
+
+def partes(texto, limite=3400):
+    """O Telegram corta em 4096 (com o HTML do negrito): divide entre blocos (pessoa, Sem dono, pos-venda...)
+    e, se um bloco sozinho passar do limite, entre clientes. Nada e cortado."""
+    pedacos = []
+    for b in re.split(r"\n\n(?=👤|👥|🛎️|🤝 \*Sugest|🤖|💡|🎯|🧭)", texto):
+        pedacos += [b] if len(b) <= limite else b.split("\n\n")
+    out = [""]
+    for p in pedacos:
+        if out[-1] and len(out[-1]) + 2 + len(p) > limite:
+            out.append("")
+        out[-1] = out[-1] + "\n\n" + p if out[-1] else p
+    return [x for x in out if x]
 
 
 # --- entrega e historico ---------------------------------------------
@@ -671,10 +856,12 @@ def entregar(texto, so_whatsapp=False):
                 return None, str(e)[:200]
     if so_whatsapp:
         return None, "OpenWA nao configurado (OPENWA_URL/SESSION_ID/API_KEY/WHATSAPP_GRUPO_TIME)"
-    tg = html.escape(aviso + texto)
-    tg = re.sub(r"\*([^*\n]+)\*", r"<b>\1</b>", tg)
-    ok, erro = alertas.enviar_telegram(config.telegram_token, config.telegram_chat, tg)
-    return ("telegram" if ok else None), erro
+    for parte in partes(aviso + texto):
+        tg = re.sub(r"\*([^*\n]+)\*", r"<b>\1</b>", html.escape(parte))
+        ok, erro = alertas.enviar_telegram(config.telegram_token, config.telegram_chat, tg)
+        if not ok:
+            return None, erro
+    return "telegram", None
 
 
 def historico():
@@ -708,6 +895,7 @@ def main():
     aprendizados = next((h["aprendizados"] for h in hist if h.get("aprendizados")), "")
 
     cards, mov, fone_cliente, situacao, pos_venda = coletar_crm(agora, desde)
+    unir_por_cliente(cards)
     sugestoes_puxar = equilibrar(cards, ATENDENTES)
     try:
         sem_card, esperando, time, agenda_luna, luna_enviados, conversas_pv = coletar_chat(
@@ -725,11 +913,8 @@ def main():
     if semanal:
         semana = [h for h in hist if _ts(h["criado_em"]) >= agora - dt.timedelta(days=7)]
         dados["previsoes_anteriores"] = conferir_previsoes(semana, situacao)
-    tarefas = defaultdict(int)  # conferencia para a IA: itens do bloco + fila tem que fechar com isto
-    for c in cards.values():
-        if c.get("responsavel") and _acionavel(c):
-            tarefas[c.get("puxar_por") or c["responsavel"]] += 1  # card sugerido conta para quem vai puxar
-    dados["tarefas_por_pessoa"] = dict(tarefas)
+    itens = itens_da_fila(cards, sem_card)
+    dados["itens_para_escrever"] = [it["id"] for it in itens]
     dados["atendentes"] = ATENDENTES
     dados["sugestao_de_puxar"] = sugestoes_puxar
     em_jogo = defaultdict(float)  # a soma sai do codigo: a IA somando de cabeca erra e varia entre rodadas
@@ -764,8 +949,10 @@ def main():
             raise EntregaFalhouError(erro)
         return
 
-    mensagem, previsoes, novos_aprendizados = validar(
-        pensar(dados, turno, semanal, aprendizados, agora), {c["id"] for c in cards.values()})
+    topo, rodape, itens_ia, novos_aprendizados = validar(pensar(dados, turno, semanal, aprendizados, agora))
+    itens = aplicar_ia(itens, itens_ia)
+    previsoes = previsoes_dos_itens(itens)
+    mensagem = arrumar_espacos("\n".join([topo, montar_blocos(itens, ATENDENTES, dados["em_jogo_por_pessoa"]), rodape]))
     if turno == "manha" and sugestoes_puxar:
         mensagem = linha_equilibrio(mensagem, sugestoes_puxar)
     mensagem = inserir_bloco(mensagem, bloco_pos_venda(list(pos_venda.values()), conversas_pv, turno))
