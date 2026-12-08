@@ -52,7 +52,7 @@ PERDA_DEFINITIVA = ("desistiu", "comprou direto", "comprou com", "usou milhas")
 FOLLOWUP_FEITO = ("completed", "dismissed", "done")
 TAGS_FORA = ("operadora", "interno", "não atender", "nao atender", "milhas")
 HORAS_CHAT = 72          # janela de conversa lida
-MSGS_POR_CONVERSA = 12   # ultimas mensagens de cada conversa que vao pra IA
+MSGS_POR_CONVERSA = 8    # ultimas mensagens de cada conversa que vao pra IA (mais = mais tokens, pouco ganho)
 NO_ACTIONS = bool(os.environ.get("GITHUB_ACTIONS"))
 # Nome dos membros do VollyChat que estao sem display_name: GESTOR_APELIDOS no
 # .env / secret do Actions, "<8 1os do user_id>=Nome,..." (fora do codigo: o
@@ -68,6 +68,8 @@ COLUNAS_MOVEIS = ("Follow-Up", "Monitoramento", "Recuperação", "Perdido Recent
 # Pos-venda (remarcacao, check-in, assento, reembolso...) e do dono do negocio (GESTOR_POS_VENDA, primeiro nome):
 # o bloco 🛎️ e gerado aqui, em codigo, e nunca vira tarefa de atendente. O sinal vem das etiquetas do VollyChat.
 POS_VENDA_DONO = (config.gestor_pos_venda or "").strip()
+# "Ana=5584999990000,Carla=..." (fora do codigo, como os apelidos): marca a pessoa no grupo do WhatsApp
+FONES = {k.strip(): re.sub(r"\D", "", v) for k, v in (x.split("=", 1) for x in (config.gestor_whatsapp or "").split(",") if "=" in x)}
 PV_ETAPAS = ("checkup", "viagem próxima", "viagem proxima", "em viagem", "aguardando feedback")
 PV_TIPOS = {"pv remarcação": "Remarcação", "pv check-in": "Check-in", "pv assento": "Assento", "pv reembolso": "Reembolso",
             "pv bagagem": "Bagagem", "pv outros": "Outro", "pós-venda": "Outro",
@@ -185,10 +187,8 @@ def _acionavel(c):
     return c["coluna"] != "Perdido Recente" or (c.get("followup") or "").startswith(("atrasado", "hoje"))
 
 
-SECOES = (("fechar", "💰 *Fechar hoje*"), ("followups", "🔁 *Follow-ups*"), ("novas", "🆕 *Novas cotações*"),
-          ("monitoramento", "👀 *Monitoramento*"), ("demais", "🧹 *Atualizar o CRM*"))
+SECOES = ("fechar", "followups", "novas", "monitoramento", "demais")  # ordem de trabalho
 SECOES_IA = ("fechar", "followups", "novas", "monitoramento", "demais", "aguardar", "ignorar")
-POR_SECAO = 3  # clientes com acao escrita por secao; o resto vai na linha "Na fila" da propria secao
 
 
 def secao_do_card(c):
@@ -204,7 +204,7 @@ def secao_do_card(c):
 
 def unir_por_cliente(cards):
     """Mesmo cliente com 2+ cards abertos aparece 1 vez: fica o acionavel da secao mais urgente; os outros saem do dict."""
-    rank = {s: i for i, (s, _) in enumerate(SECOES)}
+    rank = {s: i for i, s in enumerate(SECOES)}
     grupos = defaultdict(list)
     for k, c in cards.items():
         grupos[c.get("client_id") or k].append(k)
@@ -519,7 +519,7 @@ def pensar(dados, turno, semanal, aprendizados, agora):
     sistema = open(PLAYBOOK, encoding="utf-8").read()
     if aprendizados:
         sistema += "\n\n## Seus aprendizados das semanas anteriores\n" + aprendizados
-    rodada = {"manha": "Briefing da manhã (08h)", "noite": "Resumo do fim do dia (20h30)"}[turno]
+    rodada = {"manha": "Briefing da manhã (08h)", "noite": "Fechamento do dia (20h30)"}[turno]
     pedido = (
         "Rodada: %s%s. Agora: %s (Brasília).\n"
         "Escreva `topo` e `rodape` no formato desta rodada e, em `itens`, exatamente um item para cada id de "
@@ -542,29 +542,21 @@ def pensar(dados, turno, semanal, aprendizados, agora):
         return json.loads(json.loads(r.read().decode())["choices"][0]["message"]["content"])
 
 
-CABECALHOS = ("⚡", "🛎️", "💬", "🚨", "📅", "🧳", "🤝", "1️⃣", "2️⃣", "3️⃣", "4️⃣", "5️⃣", "🌅", "🌤️", "➕", "⏳", "👥", "🤖", "👤", "📊", "⏱️", "🎯", "🌙", "👏", "💡", "🧭")
+# --- formato (WhatsApp/OpenWA): 1 abertura curta + 1 mensagem por pessoa, comecando com @mencao ---
+
+VENDA = SECOES[:4]  # ordem de trabalho; 'demais' e so arrumar o CRM
+TOP_MANHA, TOP_NOITE, TOP_SEM_DONO = 5, 3, 3
+DIAS = ("seg", "ter", "qua", "qui", "sex", "sáb", "dom")
 
 
-def arrumar_espacos(msg):
-    """Formato fixo, sem depender da IA: uma linha em branco entre clientes e antes de cada
-    titulo de secao (menos logo abaixo do titulo da pessoa), e sem ' · ' nem ponto solto no fim da linha; secoes numeradas 1, 2, 3 por pessoa."""
-    saida, n = [], 0
-    for linha in re.sub(r"[ \t]*[·.][ \t]*$", "", msg, flags=re.M).split("\n"):
-        linha = linha.rstrip()
-        if not linha:
-            continue
-        if linha.startswith(("👤", "👥")):
-            n = 0
-        elif re.match(r"[1-5]\ufe0f\u20e3", linha):  # numeracao 1, 2, 3 sempre seguida, mesmo sem secao no meio
-            n += 1
-            linha = "%d\ufe0f\u20e3%s" % (n, linha[3:])
-        ant = saida[-1] if saida else ""
-        if ant and ((linha.startswith("• ") and ant.startswith(("• ", "👉")))
-                    or linha.startswith("👤")
-                    or (linha.startswith(CABECALHOS) and not ant.startswith(("👤", "👥", "🌅", "🌤️")))):
-            saida.append("")
-        saida.append(linha)
-    return "\n".join(saida)
+def _dia(agora):
+    local = agora.astimezone(BRT)
+    return "%s %s" % (DIAS[local.weekday()], local.strftime("%d/%m"))
+
+
+def _marca(pessoa):
+    """'@Ana': no WhatsApp vira mencao de verdade se o numero estiver em GESTOR_WHATSAPP (ver _para_whatsapp)."""
+    return "@" + pessoa
 
 
 def _nome(s):
@@ -624,78 +616,96 @@ def aplicar_ia(itens, ia):
         if s == "ignorar":
             continue
         ch = r.get("chance_pct")
-        saida.append(dict(it, secao=s, assunto=_limpo(r.get("assunto"), 40) or _limpo(it["assunto"], 40),
-                          acao=_limpo(r.get("acao"), 90) or ("ler a conversa e responder" if it["tipo"] == "conversa"
+        saida.append(dict(it, secao=s, assunto=_limpo(r.get("assunto"), 30) or _limpo(it["assunto"], 30),
+                          acao=_limpo(r.get("acao"), 70) or ("ler a conversa e responder" if it["tipo"] == "conversa"
                                                              else "abrir a conversa e definir o próximo passo"),
-                          motivo=_limpo(r.get("motivo"), 70) or it["motivo"],
+                          motivo=_limpo(r.get("motivo"), 50) or it["motivo"],
                           chance=max(0, min(100, int(ch))) if isinstance(ch, (int, float)) and ch > 0 else None,
                           prioridade=r["prioridade"] if isinstance(r.get("prioridade"), int) else -1))
     return saida
 
 
-def _item(it):
-    """2 linhas: quem/o que/quanto e, embaixo, o que fazer (e por que)."""
-    topo = " · ".join(x for x in ("*%s*" % _nome(it["cliente"]), it.get("assunto"), _reais(it.get("valor")),
-                                  "🔥 %d%%" % it["chance"] if it.get("chance") else "",
-                                  "%d cards" % it["cards"] if (it.get("cards") or 0) > 1 else "") if x)
-    acao = _nome(it["acao"])
-    return ["• " + topo, "👉 %s (%s)" % (acao, it["motivo"]) if it.get("motivo") else "👉 " + acao]
+def _cliente(it):
+    return " · ".join(x for x in ("*%s*" % _nome(it["cliente"]), it.get("assunto"), _reais(it.get("valor")),
+                                  "%d%%" % it["chance"] if it.get("chance") else "") if x)
 
 
-def _secao(titulo, lista):
-    """Ate POR_SECAO clientes com acao; os demais desta secao na linha 'Na fila', na ordem de atendimento."""
-    lista = sorted(lista, key=lambda x: (-x["prioridade"], -(x["dias"] or 0)))
-    linhas = [titulo]
-    for it in lista[:POR_SECAO]:
-        linhas += _item(it)
-    if len(lista) > POR_SECAO:
-        linhas.append("➕ *Na fila (%d)*: %s" % (len(lista) - POR_SECAO, ", ".join(_nome(x["cliente"]) for x in lista[POR_SECAO:])))
-    return linhas
+def _item(n, it):
+    """2 linhas: quem/o que/quanto/chance e, embaixo, o que fazer (e por que)."""
+    return ["%d. %s" % (n, _cliente(it)), "   → " + _nome(it["acao"]) + (" (%s)" % it["motivo"] if it.get("motivo") else "")]
 
 
-def bloco_pessoa(cabecalho, itens):
+def _lista(titulo, lista, teto=10):
+    """Uma linha so com os nomes, na ordem: '*Na fila* (7): Ana, Rui...'."""
+    if not lista:
+        return []
+    ns = [_nome(x["cliente"]) + (" (%s)" % x["motivo"] if x["secao"] == "aguardar" else "") for x in lista]
+    return ["*%s* (%d): %s%s" % (titulo, len(ns), ", ".join(ns[:teto]), " e mais %d" % (len(ns) - teto) if len(ns) > teto else "")]
+
+
+def bloco_pessoa(cabecalho, itens, titulo, top):
+    """As `top` acoes de venda numeradas na ordem de trabalho (secao, depois prioridade); o resto em linhas de nomes.
+    Nenhum cliente some."""
     por = defaultdict(list)
     for it in itens:
         por[it["secao"]].append(it)
-    linhas, n = [cabecalho], 0
-    for fase, secoes in (("🌅 *Comece por aqui*", SECOES[:2]), ("🌤️ *Depois*", SECOES[2:])):
-        presentes = [(s, t) for s, t in secoes if por[s]]
-        if presentes:
-            linhas.append(fase)
-        for s, t in presentes:
-            n += 1
-            linhas += _secao("%d️⃣ %s" % (n, t), por[s])
+    venda = sorted((it for s in VENDA for it in por[s]),
+                   key=lambda x: (VENDA.index(x["secao"]), -x["prioridade"], -(x["dias"] or 0)))
+    linhas = [cabecalho]
+    if venda:
+        linhas += ["", "*%s*" % titulo]
+        for n, it in enumerate(venda[:top], 1):
+            linhas += _item(n, it)
+    resto = _lista("Na fila", venda[top:]) + _lista("Só atualizar o CRM", por["demais"])
     for de in sorted({it["puxar_de"] for it in por["puxar"]}):
-        linhas += _secao("🤝 *Puxar do %s (se tiver folga)*" % de, [it for it in por["puxar"] if it["puxar_de"] == de])
-    if por["aguardar"]:
-        linhas.append("⏳ *Não abordar antes da data combinada*: " + ", ".join(
-            "%s (%s)" % (_nome(it["cliente"]), it["motivo"]) for it in por["aguardar"]))
-    return linhas
+        resto += _lista("Puxar do %s, se tiver folga" % de, [it for it in por["puxar"] if it["puxar_de"] == de])
+    resto += _lista("Não abordar antes da data", por["aguardar"])
+    return "\n".join(linhas + ([""] + resto if resto else []))
 
 
-def montar_blocos(itens, atendentes, em_jogo):
-    """Um bloco por atendente (quem tem mais, primeiro) e o 'Sem dono'. Cada cliente aparece uma vez."""
+def montar_blocos(itens, atendentes, em_jogo, titulo="Prioridades, nesta ordem", top=TOP_MANHA):
+    """Uma mensagem por atendente (quem tem mais, primeiro) e uma do 'Sem dono'. Cada cliente aparece uma vez."""
     por_dono = defaultdict(list)
     for it in itens:
         por_dono[it["dono"]].append(it)
-    pessoas = [a for a in atendentes if a.lower() not in EX_EQUIPE]
-    pessoas += [p for p in por_dono if p and p not in pessoas]
+    time_ = [a for a in atendentes if a.lower() not in EX_EQUIPE]
+    pessoas = time_ + [p for p in por_dono if p and p not in time_]
     pessoas.sort(key=lambda p: -len(por_dono[p]))
-    linhas = []
+    msgs = []
     for p in pessoas:
-        qtd = sum(it["secao"] != "aguardar" for it in por_dono[p])
-        if not qtd and not por_dono[p]:
-            linhas.append("👤 *%s* · tudo em dia ✅" % p)
+        if not por_dono[p]:
+            msgs.append("%s · tudo em dia" % _marca(p))
             continue
-        cab = " · ".join(x for x in ("👤 *%s*" % p, "%d cliente%s" % (qtd, "" if qtd == 1 else "s"),
+        qtd = sum(it["secao"] != "aguardar" for it in por_dono[p])
+        cab = " · ".join(x for x in (_marca(p), "%d cliente%s" % (qtd, "" if qtd == 1 else "s"),
                                      "%s em jogo" % _reais(em_jogo.get(p)) if _reais(em_jogo.get(p)) else "") if x)
-        linhas += bloco_pessoa(cab, por_dono[p])
+        msgs.append(bloco_pessoa(cab, por_dono[p], titulo, top))
     if por_dono[None]:
-        linhas += bloco_pessoa("👥 *Sem dono* · quem tiver folga assume e troca o responsável no CRM", por_dono[None])
+        quem = " ".join(_marca(a) for a in time_)
+        msgs.append(bloco_pessoa("*Sem dono* · %squem assumir troca o responsável no CRM" % (quem + ", " if quem else ""),
+                                 por_dono[None], titulo, TOP_SEM_DONO))
+    return msgs
+
+
+def abertura_manha(agora, frase, itens, agenda_luna):
+    """Abertura das 08h, em codigo: onde esta a venda hoje (leads >= 60%, maior valor esperado primeiro) e a ordem."""
+    quentes = sorted((it for it in itens if (it.get("chance") or 0) >= 60 and it["secao"] in VENDA),
+                     key=lambda x: (-x["chance"] * float(x.get("valor") or 0), -x["chance"]))
+    linhas = ["☀️ *Bom dia, time* · %s" % _dia(agora)] + ([frase] if frase else [])
+    if quentes:
+        total = _reais(sum(float(x.get("valor") or 0) for x in quentes))
+        linhas += ["", "*Onde está a venda hoje* (%d quente%s%s):" % (len(quentes), "" if len(quentes) == 1 else "s",
+                                                                   ", " + total if total else ""),
+                   ", ".join("%s %d%% (%s)" % (_nome(x["cliente"]), x["chance"], x["dono"] or "sem dono") for x in quentes[:6])
+                   + (" e mais %d" % (len(quentes) - 6) if len(quentes) > 6 else "")]
+    linhas += ["", "*Ordem para todos*: fechar > responder quem espera > follow-up > cotação nova > monitoramento"]
+    hoje = agora.astimezone(BRT).strftime("%d/%m")
+    n = sum((x.get("proximo_contato") or "").startswith(hoje) for x in agenda_luna or [])
+    if n:
+        linhas.append("Luna faz %d follow-up%s hoje: não repita o toque dela." % (n, "" if n == 1 else "s"))
     return "\n".join(linhas)
 
 
-ESPERA_NOVA_H, ESPERA_H, TETO_H, ITENS_POR_PESSOA = 2, 3, 48, 6
 PV_ITENS, PV_ESPERA_MEIO_H = 6, 2
 
 
@@ -705,100 +715,109 @@ def _quando(dias):
 
 
 def bloco_pos_venda(cards, conversas, turno="manha"):
-    """Bloco do pos-venda do dono do negocio, 100% em codigo. Entra: pedidos de cliente em conversa (por tipo,
+    """Mensagem do pos-venda do dono do negocio, 100% em codigo: pedidos de cliente em conversa (por tipo,
     quem espera ha mais tempo primeiro). Embarque/check-in/viajando ficam de fora: o dono acompanha no CRM.
-    `cards` fica na assinatura so p/ nao mexer nos chamadores. Vazio = ''."""
+    `cards`/`turno` ficam na assinatura so p/ nao mexer nos chamadores. Vazio = ''."""
     pedidos = sorted(conversas, key=lambda c: (c.get("horas_esperando") is None, -(c.get("horas_esperando") or 0)))
-    linhas = []
-    if pedidos:
-        linhas.append("💬 *Clientes pedindo*")
-        for c in pedidos[:PV_ITENS]:
-            tipos = " + ".join(c["tipos"])
-            acao = "ver o pedido, responder e pôr a etiqueta PV do tipo" if c["tipos"] == ["Sem etiqueta"] \
-                else PV_ACAO[next(t for t in c["tipos"] if t in PV_ACAO)]
-            esp = " · esperando há %dh" % round(c["horas_esperando"]) if c.get("horas_esperando") else ""
-            emb = " · embarca %s" % _quando(c["embarque_em_dias"]) if c.get("embarque_em_dias") is not None \
-                and c["embarque_em_dias"] <= 7 else ""
-            linhas += ["• *%s* · %s · %s%s%s" % (c["contato"], c.get("card") or "sem card no pós-venda", tipos, esp, emb),
-                       "👉 " + _nome(acao)]
-        if len(pedidos) > PV_ITENS:
-            linhas.append("➕ *Na fila (%d)*: %s" % (len(pedidos) - PV_ITENS, ", ".join(c["contato"] for c in pedidos[PV_ITENS:])))
-    if not linhas:
+    if not pedidos:
         return ""
-    return arrumar_espacos("\n".join(["🛎️ *Pós-venda*" + (" · %s" % POS_VENDA_DONO if POS_VENDA_DONO else "")] + linhas))
+    linhas = ["*Pós-venda*" + (" · %s" % _marca(POS_VENDA_DONO) if POS_VENDA_DONO else "") + " · clientes pedindo"]
+    for n, c in enumerate(pedidos[:PV_ITENS], 1):
+        tipos = " + ".join(c["tipos"])
+        acao = "ver o pedido, responder e pôr a etiqueta PV do tipo" if c["tipos"] == ["Sem etiqueta"] \
+            else PV_ACAO[next(t for t in c["tipos"] if t in PV_ACAO)]
+        esp = " · esperando há %dh" % round(c["horas_esperando"]) if c.get("horas_esperando") else ""
+        emb = " · embarca %s" % _quando(c["embarque_em_dias"]) if c.get("embarque_em_dias") is not None \
+            and c["embarque_em_dias"] <= 7 else ""
+        linhas += ["%d. *%s* · %s · %s%s%s" % (n, c["contato"], c.get("card") or "sem card no pós-venda", tipos, esp, emb),
+                   "   → " + _nome(acao)]
+    if len(pedidos) > PV_ITENS:
+        linhas.append("*Na fila* (%d): %s" % (len(pedidos) - PV_ITENS, ", ".join(c["contato"] for c in pedidos[PV_ITENS:])))
+    return "\n".join(linhas)
 
 
-def inserir_bloco(msg, bloco):
-    """Poe o bloco antes de 'Sem dono' (ou de 🤖 / 💡, ou no fim), com linha em branco dos dois lados."""
-    if not bloco:
-        return msg
-    linhas = msg.split("\n")
-    pos = next((i for i, l in enumerate(linhas) if l.startswith(("👥", "🤖", "💡"))), len(linhas))
-    return "\n".join(linhas[:pos] + [bloco, ""] + linhas[pos:]).strip("\n") if pos < len(linhas) \
-        else msg.rstrip("\n") + "\n\n" + bloco
+ESPERA_NOVA_H, ESPERA_H, TETO_H, ITENS_POR_PESSOA, QUENTE_PCT = 2, 3, 48, 5, 60
 
 
-def checagem_meio(cards, esperando, conversas_pv=()):
-    """Checagem do meio-dia, sem IA: cotacao nova sem atendimento ha mais de 2h e cliente esperando resposta
-    ha mais de 3h, por atendente, do mais antigo para o mais novo. Nada esperando = None (nao manda nada).
-    Dono: responsavel do card; sem card, quem falou por ultimo se for atendente; senao 'Sem dono'."""
+def quentes_da_manha(hist, cards, agora):
+    """Leads que a IA deu como quentes no briefing de hoje e que seguem abertos no CRM: o que cobrar a tarde."""
+    hoje = agora.astimezone(BRT).date()
+    manha = next((h for h in hist if h.get("turno") == "manha" and _ts(h["criado_em"]).astimezone(BRT).date() == hoje), None)
+    por_id = {c["id"]: c for c in cards.values()}
+    return [{"cliente": por_id[p["quote_id"]]["cliente"], "chance": p["chance_pct"], "dono": por_id[p["quote_id"]].get("responsavel")}
+            for p in (manha or {}).get("previsoes") or []
+            if (p.get("chance_pct") or 0) >= QUENTE_PCT and p.get("quote_id") in por_id]
+
+
+def checagem(cards, esperando, conversas_pv=(), turno="meio", quentes=(), agora=None):
+    """Checagem das 13h (meio) e das 17h (tarde), sem IA. Por atendente: cliente esperando resposta ha 3h+,
+    cotacao nova sem atendimento ha 2h+ (so ate 48h; acima disso e follow-up, vai no briefing) e lead quente da
+    manha que segue aberto. Dono: responsavel do card; sem card, quem falou por ultimo se for atendente; senao
+    'Sem dono'. Devolve [abertura, 1 mensagem por pessoa..., pos-venda] ou None se nao ha nada."""
     por_id = {c["id"]: c for c in cards.values()}
     itens, vistos = defaultdict(list), set()
 
-    def dono(card, quem):
-        nome = (card or {}).get("responsavel")
-        if not nome and (quem or "").startswith("EQUIPE("):
-            nome = quem[7:-1]
+    def dono(nome):
         # so atendente recebe a tarefa (o dono do negocio e ex-equipe ficam de fora); o resto vai para "Sem dono"
         return nome if nome and nome not in ("celular", "ex-membro") and (not ATENDENTES or nome in ATENDENTES) else None
 
     for e in esperando:
-        if not ESPERA_H <= e["horas_esperando"] <= TETO_H:  # acima do teto ja e caso de follow-up, vai no briefing
+        if not ESPERA_H <= e["horas_esperando"] <= TETO_H:
             continue
         card = por_id.get(e.get("card"))
         if card:
             vistos.add(card["id"])
-        itens[dono(card, e.get("ultimo_do_time"))].append((
-            e["horas_esperando"], _primeiro(e.get("contato")),
-            (card or {}).get("titulo") or "sem card no CRM", "cliente esperando"))
+        quem = e.get("ultimo_do_time") or ""
+        itens[dono((card or {}).get("responsavel") or (quem[7:-1] if quem.startswith("EQUIPE(") else None))].append((
+            e["horas_esperando"], _primeiro(e.get("contato")), (card or {}).get("titulo") or "sem card no CRM", "cliente esperando"))
     for c in cards.values():
         h = c.get("horas_na_coluna")
         if c["coluna"] == "Aguardando Atendimento" and c["id"] not in vistos and h is not None \
                 and ESPERA_NOVA_H <= h <= TETO_H:
-            itens[c.get("responsavel")].append((h, c["cliente"], c.get("titulo") or "cotação nova", "cotação nova parada"))
+            itens[dono(c.get("responsavel"))].append((h, c["cliente"], c.get("titulo") or "cotação nova", "cotação nova parada"))
+    hot = defaultdict(list)
+    for q in quentes:
+        hot[dono(q.get("dono"))].append(q)
     pv = [c for c in conversas_pv if (c.get("horas_esperando") or 0) >= PV_ESPERA_MEIO_H]
-    if not itens and not pv:
+    if not itens and not hot and not pv:
         return None
 
-    def bloco(pessoa, lista):
-        lista = sorted(lista, key=lambda x: -x[0])
+    tarde = turno == "tarde"
+    n_esp = sum(t == "cliente esperando" for ls in itens.values() for *_, t in ls)
+    n_cot = sum(t == "cotação nova parada" for ls in itens.values() for *_, t in ls)
+    n_hot = sum(len(v) for v in hot.values())
+    resumo = [x for x in ("%d esperando resposta" % n_esp if n_esp else "", "%d cotação nova parada" % n_cot if n_cot else "",
+                          "%d quente%s da manhã ainda aberto%s" % (n_hot, "" if n_hot == 1 else "s", "" if n_hot == 1 else "s") if n_hot else "") if x]
+    abertura = ["%s *Checagem %s*%s" % ("⏳" if tarde else "⏰", "17h" if tarde else "13h", " · " + _dia(agora) if agora else "")]
+    if resumo:
+        abertura.append("Pendências: " + " · ".join(resumo))
+    abertura.append("Última janela do dia: zere quem espera e dê o último toque nos quentes antes de encerrar." if tarde
+                    else "Responda do mais antigo para o mais novo: cliente esperando é venda esfriando.")
+
+    time_ = [a for a in ATENDENTES if a.lower() not in EX_EQUIPE]
+    msgs = ["\n".join(abertura)]
+    for pessoa in sorted(set(itens) | set(hot), key=lambda p: (p is None, -len(itens[p]) - len(hot[p]))):
         unicos, nomes = [], set()  # o mesmo cliente com 2 cards/conversas aparece 1 vez (a espera mais longa)
-        for it in lista:
+        for it in sorted(itens[pessoa], key=lambda x: -x[0]):
             if it[1].lower() not in nomes:
                 nomes.add(it[1].lower())
                 unicos.append(it)
+        quem = " ".join(_marca(a) for a in time_)
+        cab = _marca(pessoa) if pessoa else "*Sem dono* · %squem assumir responde" % (quem + ", " if quem else "")
+        linhas = [cab + (" · %d pendência%s" % (len(unicos), "" if len(unicos) == 1 else "s") if unicos else "")]
         acao = "Assumir e responder" if pessoa is None else "Responder agora"
-        linhas = []
-        for h, n, a, t in unicos[:ITENS_POR_PESSOA]:
-            linhas += ["• *%s* · %s" % (n, a), "👉 %s (%s há %dh)" % (acao, t, h)]
+        for n, (h, cli, assunto, tipo) in enumerate(unicos[:ITENS_POR_PESSOA], 1):
+            linhas += ["%d. *%s* · %s" % (n, cli, assunto), "   → %s (%s há %dh)" % (acao, tipo, h)]
         if len(unicos) > ITENS_POR_PESSOA:
-            linhas.append("➕ *Na fila (%d)*: %s" % (len(unicos) - ITENS_POR_PESSOA,
-                                                    ", ".join(x[1] for x in unicos[ITENS_POR_PESSOA:])))
-        return ["👤 *%s*" % pessoa if pessoa else "👥 *Sem dono* · quem tiver folga assume"] + linhas
-
-    texto = ["⚡ *Checagem das 13h30* · responda agora, do mais antigo para o mais novo: cliente esperando é venda esfriando"]
-    for pessoa, lista in sorted(itens.items(), key=lambda kv: (kv[0] is None, -len(kv[1]))):
-        texto += bloco(pessoa, lista)
-    return inserir_bloco(arrumar_espacos("\n".join(texto)), bloco_pos_venda([], pv))
-
-
-def linha_equilibrio(msg, sugestoes):
-    """Aviso da sugestao de equilibrio, escrito pelo codigo (a IA esquecia): vai antes de 'Sem dono'/'Luna' ou no fim."""
-    quem = "; ".join("%s está com mais cards: %s, puxe %d para você" % (r["de"], r["para"], r["qtd"]) for r in sugestoes)
-    linha = '🤝 *Sugestão para equilibrar a fila*: %s (os cards estão no bloco "Puxar" de quem vai receber). Quem puxar troca o responsável no CRM; o agente não muda nada lá' % quem
-    linhas = msg.split("\n")
-    pos = next((i for i, l in enumerate(linhas) if l.startswith(("👥", "🤖"))), len(linhas))
-    return arrumar_espacos("\n".join(linhas[:pos] + [linha] + linhas[pos:]))
+            linhas.append("*Na fila* (%d): %s" % (len(unicos) - ITENS_POR_PESSOA, ", ".join(x[1] for x in unicos[ITENS_POR_PESSOA:])))
+        if hot[pessoa]:
+            linhas += ["", "*Quentes da manhã ainda abertos*: " + ", ".join(
+                "%s %d%%" % (_nome(q["cliente"]), q["chance"]) for q in sorted(hot[pessoa], key=lambda q: -q["chance"])),
+                "   → " + ("Último toque hoje: fechar ou marcar o próximo passo com data" if tarde
+                           else "Confirmar o próximo passo ainda hoje")]
+        msgs.append("\n".join(linhas))
+    pv_msg = bloco_pos_venda([], pv)
+    return msgs + ([pv_msg] if pv_msg else [])
 
 
 def validar(saida):
@@ -817,13 +836,9 @@ def previsoes_dos_itens(itens):
 
 
 def partes(texto, limite=3400):
-    """O Telegram corta em 4096 (com o HTML do negrito): divide entre blocos (pessoa, Sem dono, pos-venda...)
-    e, se um bloco sozinho passar do limite, entre clientes. Nada e cortado."""
-    pedacos = []
-    for b in re.split(r"\n\n(?=👤|👥|🛎️|🤝 \*Sugest|🤖|💡|🎯|🧭)", texto):
-        pedacos += [b] if len(b) <= limite else b.split("\n\n")
+    """Telegram e OpenWA cortam em 4096: divide nas linhas em branco, sem cortar nada."""
     out = [""]
-    for p in pedacos:
+    for p in texto.split("\n\n"):
         if out[-1] and len(out[-1]) + 2 + len(p) > limite:
             out.append("")
         out[-1] = out[-1] + "\n\n" + p if out[-1] else p
@@ -836,19 +851,33 @@ class EntregaFalhouError(Exception):
     pass
 
 
-def entregar(texto, so_whatsapp=False):
-    """WhatsApp do time pelo OpenWA quando configurado; senao (ou se falhar) Telegram.
-    so_whatsapp: copia de teste - nunca cai no Telegram (a nuvem ja manda la; cairia em duplicidade)."""
+def _para_whatsapp(texto):
+    """'@Ana' -> '@5584...' + mentions: o WhatsApp so marca a pessoa com o numero no texto e em `mentions`.
+    Nome sem numero em GESTOR_WHATSAPP fica como texto '@Ana'."""
+    mencoes = []
+    for nome, fone in FONES.items():
+        texto, n = re.subn(r"@%s\b" % re.escape(nome), "@" + fone, texto)
+        if n:
+            mencoes.append(fone + "@c.us")
+    return texto, mencoes
+
+
+def entregar(mensagens, so_whatsapp=False):
+    """Lista de mensagens (abertura + 1 por pessoa). WhatsApp do time pelo OpenWA quando configurado, cada pessoa
+    marcada na sua; senao (ou se falhar) Telegram. so_whatsapp: copia do Mac - nunca cai no Telegram (a nuvem ja
+    manda la; cairia em duplicidade)."""
     url, sessao, chave, grupo = (os.environ.get(k, "") for k in (
         "OPENWA_URL", "OPENWA_SESSION_ID", "OPENWA_API_KEY", "WHATSAPP_GRUPO_TIME"))
     aviso = ""
     if url and sessao and chave and grupo:
-        req = urllib.request.Request(
-            "%s/api/sessions/%s/messages/send-text" % (url.rstrip("/"), sessao),
-            data=json.dumps({"chatId": grupo, "text": texto}).encode(),
-            headers={"content-type": "application/json", "x-api-key": chave})
         try:
-            urllib.request.urlopen(req, timeout=30).read()
+            for parte in (p for m in mensagens for p in partes(m)):  # OpenWA recusa (400) texto acima de 4096
+                texto, mencoes = _para_whatsapp(parte)
+                req = urllib.request.Request(
+                    "%s/api/sessions/%s/messages/send-text" % (url.rstrip("/"), sessao),
+                    data=json.dumps(dict({"chatId": grupo, "text": texto}, **({"mentions": mencoes} if mencoes else {}))).encode(),
+                    headers={"content-type": "application/json", "x-api-key": chave})
+                urllib.request.urlopen(req, timeout=30).read()
             return "whatsapp", None
         except Exception as e:
             aviso = "⚠️ WhatsApp falhou (%s), enviado aqui.\n\n" % str(e)[:120]
@@ -856,7 +885,7 @@ def entregar(texto, so_whatsapp=False):
                 return None, str(e)[:200]
     if so_whatsapp:
         return None, "OpenWA nao configurado (OPENWA_URL/SESSION_ID/API_KEY/WHATSAPP_GRUPO_TIME)"
-    for parte in partes(aviso + texto):
+    for parte in [aviso.strip()] * bool(aviso) + [p for m in mensagens for p in partes(m)]:
         tg = re.sub(r"\*([^*\n]+)\*", r"<b>\1</b>", html.escape(parte))
         ok, erro = alertas.enviar_telegram(config.telegram_token, config.telegram_chat, tg)
         if not ok:
@@ -876,7 +905,8 @@ def historico():
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--turno", choices=("manha", "meio", "noite"), help="padrao: pela hora de Brasilia; meio = checagem das 13h30 sem IA")
+    ap.add_argument("--turno", choices=("manha", "meio", "tarde", "noite"),
+                    help="padrao: pela hora de Brasilia; meio (13h) e tarde (17h) = checagens sem IA")
     ap.add_argument("--semanal", action="store_true", help="forca a autoavaliacao (padrao: sabado a noite)")
     ap.add_argument("--plano", action="store_true", help="chama a IA e imprime, sem enviar nem gravar")
     ap.add_argument("--dados", action="store_true", help="so imprime o JSON coletado, sem IA")
@@ -886,7 +916,7 @@ def main():
 
     agora = dt.datetime.now(dt.timezone.utc)
     local = agora.astimezone(BRT)
-    turno = a.turno or ("manha" if local.hour < 13 else "meio" if local.hour < 17 else "noite")
+    turno = a.turno or ("manha" if local.hour < 12 else "meio" if local.hour < 16 else "tarde" if local.hour < 19 else "noite")
     semanal = a.semanal or (turno == "noite" and local.weekday() == 5)
 
     hist = historico()
@@ -933,17 +963,17 @@ def main():
             print(json.dumps(dados, ensure_ascii=False, indent=1, default=str))
         return
 
-    if turno == "meio":  # sem IA e sem historico: nao gasta OpenAI nem desloca a janela das outras rodadas
-        mensagem = checagem_meio(cards, esperando, conversas_pv)
-        if not mensagem:
-            print("checagem: ninguem esperando alem do limite, nada enviado")
+    if turno in ("meio", "tarde"):  # sem IA e sem historico: nao gasta OpenAI nem desloca a janela das outras rodadas
+        msgs = checagem(cards, esperando, conversas_pv, turno, quentes_da_manha(hist, cards, agora), agora)
+        if not msgs:
+            print("checagem: nada pendente, nada enviado")
             return
         if not NO_ACTIONS:
-            print("\n" + mensagem)
+            print("\n" + "\n\n=====\n\n".join(msgs))
         if a.plano:
             print("--plano: nada enviado.")
             return
-        canal, erro = entregar(mensagem, so_whatsapp=a.copia_whatsapp)
+        canal, erro = entregar(msgs, so_whatsapp=a.copia_whatsapp)
         print("entrega:", canal or "FALHOU (%s)" % erro)
         if not canal:
             raise EntregaFalhouError(erro)
@@ -952,12 +982,17 @@ def main():
     topo, rodape, itens_ia, novos_aprendizados = validar(pensar(dados, turno, semanal, aprendizados, agora))
     itens = aplicar_ia(itens, itens_ia)
     previsoes = previsoes_dos_itens(itens)
-    mensagem = arrumar_espacos("\n".join([topo, montar_blocos(itens, ATENDENTES, dados["em_jogo_por_pessoa"]), rodape]))
-    if turno == "manha" and sugestoes_puxar:
-        mensagem = linha_equilibrio(mensagem, sugestoes_puxar)
-    mensagem = inserir_bloco(mensagem, bloco_pos_venda(list(pos_venda.values()), conversas_pv, turno))
+    if turno == "manha":
+        abertura = abertura_manha(agora, topo, itens, agenda_luna)
+        blocos = montar_blocos(itens, ATENDENTES, dados["em_jogo_por_pessoa"])
+    else:
+        abertura = "\n\n".join(x for x in ("🌙 *Fechamento do dia* · %s\n%s" % (_dia(agora), topo), rodape) if x)
+        blocos = montar_blocos(itens, ATENDENTES, dados["em_jogo_por_pessoa"], "Amanhã começa por", TOP_NOITE)
+    pv_msg = bloco_pos_venda(list(pos_venda.values()), conversas_pv, turno)
+    msgs = [abertura] + blocos + ([pv_msg] if pv_msg else [])
+    mensagem = "\n\n".join(msgs)  # historico
     if not NO_ACTIONS:  # repo do Actions e publico: mensagem tem nome de cliente
-        print("\n" + mensagem + "\n\nprevisoes: " + json.dumps(previsoes, ensure_ascii=False))
+        print("\n" + "\n\n=====\n\n".join(msgs) + "\n\nprevisoes: " + json.dumps(previsoes, ensure_ascii=False))
         if novos_aprendizados:
             print("\naprendizados:\n" + novos_aprendizados)
     if a.plano:
@@ -965,12 +1000,12 @@ def main():
         return
 
     if a.copia_whatsapp:
-        canal, erro = entregar(mensagem, so_whatsapp=True)
+        canal, erro = entregar(msgs, so_whatsapp=True)
         print("copia-whatsapp:", canal or "FALHOU (%s)" % erro, "- nada gravado")
         if not canal:
             raise EntregaFalhouError(erro)
         return
-    canal, erro = entregar(mensagem)
+    canal, erro = entregar(msgs)
     print("entrega:", canal or "FALHOU (%s)" % erro)
     try:
         supabase_rest.inserir(config.supabase_web_url, config.supabase_web_service_key, TABELA, {

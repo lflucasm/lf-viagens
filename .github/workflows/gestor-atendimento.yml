@@ -1,13 +1,13 @@
-name: Gestor de atendimento (briefing 08h / checagem 13h30 / resumo 20h30)
+name: Gestor de atendimento (08h / checagem 13h / checagem 17h / fechamento 20h30)
 
 # src/gestor_atendimento.py: le CRM da Volly + VollyChat, a IA (OpenAI) monta
 # o briefing/resumo com o playbook de docs/atendimento/gestor/playbook.md e
 # entrega no grupo do time no WhatsApp (OpenWA) - ou no Telegram enquanto o
 # OpenWA nao estiver no ar. Sabado 20h30 tambem confere as previsoes da semana.
-# Turno "meio" (13h30) NAO usa IA: so lista cotacao nova parada ha 2h+ e
-# cliente esperando resposta ha 3h+, por atendente; sem ninguem esperando, nao envia.
+# Turnos "meio" (13h) e "tarde" (17h) NAO usam IA: cotacao nova parada ha 2h+,
+# cliente esperando ha 3h+ e quente da manha ainda aberto, por atendente; nada pendente, nao envia.
 #
-# Disparado pelo vigia (pg_cron, migration 20261203130000): 08h, 13h30 e 20h30,
+# Disparado pelo vigia (pg_cron, migration 20261208010000): 08h, 13h, 17h e 20h30,
 # seg a sab. Repo do Actions e publico: o script nao imprime nada de cliente aqui.
 #
 # concurrency: mesmo grupo dos outros que autenticam na Volly (refresh_token
@@ -20,9 +20,9 @@ on:
   workflow_dispatch:
     inputs:
       turno:
-        description: "manha = briefing; meio = checagem sem IA; noite = resumo do dia"
+        description: "manha = bom dia; meio (13h) e tarde (17h) = checagens sem IA; noite = fechamento"
         type: choice
-        options: [manha, meio, noite]
+        options: [manha, meio, tarde, noite]
         default: manha
       plano:
         description: "So gerar, sem enviar nem gravar"
