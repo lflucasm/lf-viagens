@@ -240,3 +240,17 @@ bl = g.anexar_funil(["@Bia · 3 clientes\n\nx", "*Sem dono* · quem assumir"], [
 assert bl[0].endswith("• *Ana*: " + d["Ana"]["acao"]) and "*Funil: deixar CRM e chat iguais* (1)" in bl[0]
 assert bl[1].endswith("• *Kim*: y") and bl[2].startswith("@Caio · funil")
 print("ok: revisao de funil")
+
+# monitoramento: todo o time avalia a cada 2 dias
+ag = dt.datetime(2026, 12, 8, 11, tzinfo=dt.timezone.utc)
+cs = {"q1": {"cliente": "ana", "coluna": "Monitoramento", "dias_na_coluna": 9},   # avaliada ha 3 dias
+      "q2": {"cliente": "Rui", "coluna": "Monitoramento", "dias_na_coluna": 5},   # nunca avaliada
+      "q3": {"cliente": "Lia", "coluna": "Monitoramento", "dias_na_coluna": 9},   # avaliada ontem: fica
+      "q4": {"cliente": "Teo", "coluna": "Monitoramento", "dias_na_coluna": 0},   # entrou hoje: fica
+      "q5": {"cliente": "Gil", "coluna": "Proposta Enviada", "dias_na_coluna": 9}}
+mv = g.monitoramento_vencido(cs, {"q1": ag - dt.timedelta(days=3), "q3": ag - dt.timedelta(days=1)}, ag)
+assert [x["cliente"] for x in mv] == ["Rui", "ana"], mv
+l = g.linha_monitoramento(mv)[1]
+assert "(2)" in l and "Rui (nunca avaliado)" in l and "Ana (há 3 dias)" in l
+assert g.linha_monitoramento([]) == []
+print("ok: monitoramento")

@@ -716,7 +716,44 @@ def montar_blocos(itens, atendentes, em_jogo, titulo="Prioridades, nesta ordem",
     return msgs
 
 
-def abertura_manha(agora, frase, itens, agenda_luna):
+MONITORAR_DIAS = 2  # card em Monitoramento: o time todo avalia o voo/preco a cada 2 dias (tarefa automatica da coluna)
+
+
+def monitoramento_vencido(cards, avaliacoes, agora):
+    """Cards em Monitoramento sem avaliacao ha MONITORAR_DIAS dias ou mais. `avaliacoes`: {quote_id: datetime da
+    ultima tarefa de monitoramento concluida}. Sem avaliacao conta da entrada na coluna. Mais atrasado primeiro."""
+    saida = []
+    for k, c in cards.items():
+        if c["coluna"] != "Monitoramento":
+            continue
+        ult = avaliacoes.get(k)
+        dias = (agora - ult).days if ult else c.get("dias_na_coluna")
+        if dias is None or dias >= MONITORAR_DIAS:
+            saida.append({"cliente": c["cliente"], "dias": dias, "avaliado": bool(ult)})
+    return sorted(saida, key=lambda x: -(x["dias"] or 0))
+
+
+def linha_monitoramento(vencidos):
+    if not vencidos:
+        return []
+    nomes = ", ".join("%s (%s)" % (_nome(x["cliente"]), "há %d dias" % x["dias"] if x["avaliado"] else "nunca avaliado")
+                      for x in vencidos)
+    return ["", "*Monitoramento · todo o time* (%d): avaliar hoje o voo e o preço de %s. "
+                "Ao avaliar, concluir a tarefa na Volly." % (len(vencidos), nomes)]
+
+
+def avaliacoes_monitoramento():
+    """{quote_id: datetime} da ultima tarefa de monitoramento concluida (tarefas geradas pela coluna)."""
+    ult = {}
+    for t in Volly()._tab("team_tasks", "source_quote_id,updated_at,title",
+                          {"status": "eq.concluida", "source_quote_id": "not.is.null"}):
+        d = _ts(t.get("updated_at"))
+        if d and "monitor" in (t.get("title") or "").lower() and (t["source_quote_id"] not in ult or d > ult[t["source_quote_id"]]):
+            ult[t["source_quote_id"]] = d
+    return ult
+
+
+def abertura_manha(agora, frase, itens, agenda_luna, monitorar=()):
     """Abertura das 08h, em codigo: onde esta a venda hoje (leads >= 60%, maior valor esperado primeiro) e a ordem."""
     quentes = sorted((it for it in itens if (it.get("chance") or 0) >= 60 and it["secao"] in VENDA),
                      key=lambda x: (-x["chance"] * float(x.get("valor") or 0), -x["chance"]))
@@ -728,6 +765,7 @@ def abertura_manha(agora, frase, itens, agenda_luna):
                    ", ".join("%s %d%% (%s)" % (_nome(x["cliente"]), x["chance"], x["dono"] or "sem dono") for x in quentes[:6])
                    + (" e mais %d" % (len(quentes) - 6) if len(quentes) > 6 else "")]
     linhas += ["", "*Ordem para todos*: fechar > responder quem espera > follow-up > cotação nova > monitoramento"]
+    linhas += linha_monitoramento(monitorar)
     hoje = agora.astimezone(BRT).strftime("%d/%m")
     n = sum((x.get("proximo_contato") or "").startswith(hoje) for x in agenda_luna or [])
     if n:
@@ -1122,7 +1160,12 @@ def main():
     itens = aplicar_ia(itens, itens_ia)
     previsoes = previsoes_dos_itens(itens)
     if turno == "manha":
-        abertura = abertura_manha(agora, topo, itens, agenda_luna)
+        try:  # falha aqui nao derruba o bom dia
+            monitorar = monitoramento_vencido(cards, avaliacoes_monitoramento(), agora)
+        except Exception as e:
+            monitorar = []
+            print("aviso: monitoramento nao lido (%s)" % str(e)[:200])
+        abertura = abertura_manha(agora, topo, itens, agenda_luna, monitorar)
         blocos = montar_blocos(itens, ATENDENTES, dados["em_jogo_por_pessoa"])
     else:
         abertura = "\n\n".join(x for x in ("🌙 *Fechamento do dia* · %s\n%s" % (_dia(agora), topo), rodape) if x)
