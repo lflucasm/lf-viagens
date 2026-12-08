@@ -71,9 +71,9 @@ assert g.followup_da_luna({"next_contact_asked_by_customer": True,
 # equilibrio: so move parado (follow-up/monitoramento), o mais antigo primeiro, ate diferenca de 1; dono fora do pool
 def _c(i, dono, col, dias, fu=None):
     return {"id": i, "responsavel": dono, "coluna": col, "dias_na_coluna": dias, "followup": fu}
-cs = {i: _c(i, "A", "Follow-Up", d) for i, d in enumerate((1, 9, 5, 3))}
+cs = {i: _c(i, "A", "Follow-up · Sem resposta", d) for i, d in enumerate((1, 9, 5, 3))}
 cs["p"] = _c("p", "A", "Proposta Enviada", 99)           # nao se move
-cs["d"] = _c("d", "Dono", "Follow-Up", 50)                  # dono nao esta no pool: fica
+cs["d"] = _c("d", "Dono", "Follow-up · Sem resposta", 50)                  # dono nao esta no pool: fica
 cs["z"] = _c("z", "B", "Monitoramento", 2)
 mov = g.equilibrar(cs, ["A", "B"])
 assert mov == [{"de": "A", "para": "B", "qtd": 2}], mov
@@ -99,7 +99,7 @@ assert g._completo("  Ana   Paula Souza ") == "Ana Paula Souza" and g._completo(
 assert "*Sem dono* · @Ana @Carla, quem assumir responde" in m and "   → Assumir e responder (cliente esperando há 6h)" in m
 assert g.checagem({}, []) is None
 # dono do negocio nao e atendente -> Sem dono; espera acima de 48h fica para o briefing; mesmo cliente 1 vez
-m2 = "\n".join(g.checagem({"9": {"id": "c9", "cliente": "Nina", "coluna": "Follow-Up", "titulo": "T", "responsavel": "Lucas"}},
+m2 = "\n".join(g.checagem({"9": {"id": "c9", "cliente": "Nina", "coluna": "Follow-up · Sem resposta", "titulo": "T", "responsavel": "Lucas"}},
                           [{"contato": "Nina", "card": "c9", "horas_esperando": 10, "ultimo_do_time": "EQUIPE(Lucas)"},
                            {"contato": "Velha", "card": None, "horas_esperando": 70, "ultimo_do_time": None}]))
 assert "@Lucas" not in m2 and "*Sem dono*" in m2 and "Velha" not in m2
@@ -159,10 +159,10 @@ def _k(i, cli, col, dono, dias=1, **kw):
     return dict({"id": i, "cliente": cli, "client_id": cli, "titulo": "T" + i, "coluna": col, "responsavel": dono,
                  "dias_na_coluna": dias, "valor": 1000 * int(i[1:]), "followup": None}, **kw)
 cs = {k: c for k, c in ((c["id"], c) for c in [
-    _k("c1", "Ana1", "Emissão", "Ana"), _k("c2", "Ze", "Follow-Up", "Ana", 9), _k("c3", "Ze", "Monitoramento", "Ana", 2),
-    _k("c4", "Lu", "Follow-Up", "Ana"), _k("c5", "Mo", "Follow-Up", "Ana"), _k("c6", "Ni", "Follow-Up", "Ana"),
+    _k("c1", "Ana1", "Emissão", "Ana"), _k("c2", "Ze", "Follow-up · Sem resposta", "Ana", 9), _k("c3", "Ze", "Monitoramento", "Ana", 2),
+    _k("c4", "Lu", "Follow-up · Sem resposta", "Ana"), _k("c5", "Mo", "Follow-up · Sem resposta", "Ana"), _k("c6", "Ni", "Follow-up · Sem resposta", "Ana"),
     _k("c7", "Ot", "Proposta Enviada", "Ana"), _k("c8", "Pa", "Monitoramento", "Ana", 30, puxar_por="Bia"),
-    _k("c9", "Qu", "Aguardando Atendimento", None), _k("c10", "Ra", "Perdido Recente", None, followup="agendado 2099-01-01"),
+    _k("c9", "Qu", "Aguardando Atendimento", None), _k("c10", "Ra", "Não fechou", None, followup="agendado 2099-01-01"),
     _k("c11", "Sa", "Monitoramento", "Ana", esperando_h=5)])}
 g.unir_por_cliente(cs)
 assert "c3" not in cs and cs["c2"]["cards_do_cliente"] == 2                       # Ze: fica o follow-up, 1 vez so
@@ -206,3 +206,37 @@ ps = g.partes(longo, 1500)
 assert all(len(p) <= 1500 for p in ps) and "\n\n".join(ps) == longo and len(ps) > 1
 
 print("ok")
+
+# revisao de etapas CRM x chat (20h30)
+crm = [{"fone": "1", "cliente": "Ana", "coluna": "Proposta Enviada", "dono": "Bia"},     # chat mais avancado -> mexe no CRM
+       {"fone": "2", "cliente": "Rui", "coluna": "Emissão", "dono": "Bia"},              # CRM mais avancado -> mexe no chat
+       {"fone": "3", "cliente": "Lia", "coluna": "Aprovado", "dono": None},              # encerrado bate com Emissao
+       {"fone": "4", "cliente": "Teo", "coluna": "Perdido", "dono": "Caio"},             # encerrado manda
+       {"fone": "5", "cliente": "Gil", "coluna": "Negociação", "dono": "Bia"},           # sem card no chat
+       {"fone": "6", "cliente": "Ivo", "coluna": "Follow-up · Sem resposta", "dono": "Bia"},
+       {"fone": "8", "cliente": "Bel", "coluna": "Perdido", "dono": "Bia"},              # card velho perdido...
+       {"fone": "8", "cliente": "Bel", "coluna": "Em Cotação", "dono": "Bia"},
+       {"fone": "11", "cliente": "Eva", "coluna": "Proposta Enviada", "dono": "Bia"}]           # ...e um aberto: vale o aberto
+chat = [{"fone": "1", "cliente": "Ana", "etapa": "Negociação", "dono": None},
+        {"fone": "2", "cliente": "Rui", "etapa": "Proposta Enviada", "dono": "Bia"},
+        {"fone": "3", "cliente": "Lia", "etapa": "Emissão", "dono": None},
+        {"fone": "4", "cliente": "Teo", "etapa": "Negociação", "dono": None},
+        {"fone": "6", "cliente": "Ivo", "etapa": "Negociação", "dono": None},           # empate lateral: vale o chat
+        {"fone": "7", "cliente": "Noa", "etapa": "Cotação enviada", "dono": "Bia"},     # etapa fora do funil: ignora
+        {"fone": "9", "cliente": "Zed", "etapa": "Proposta Enviada", "dono": "Bia"},    # sem cotacao no CRM
+        {"fone": "8", "cliente": "Bel", "etapa": "Em Cotação", "dono": "Bia"},
+        {"fone": "10", "cliente": "Oto", "etapa": "Voltou da viagem", "dono": "Bia"},  # pos-venda: ignora
+        {"fone": "11", "cliente": "Eva", "etapa": "Emissão", "dono": "Bia"}]           # venda antiga no chat, cotacao nova no CRM
+d = {x["cliente"]: x for x in g.comparar_funis(crm, chat)}
+assert set(d) == {"Ana", "Rui", "Teo", "Gil", "Ivo", "Zed", "Eva"}, d
+assert d["Eva"]["acao"].startswith("conferir: se já emitiu, no CRM mover de Proposta Enviada para Emissão")
+assert d["Ana"]["acao"].startswith("no CRM, mover de Proposta Enviada para Negociação") and d["Ana"]["dono"] == "Bia"
+assert d["Rui"]["acao"].startswith("no chat, mover para Emissão")
+assert d["Teo"]["acao"].startswith("no chat, mover para Não fechou") and d["Teo"]["dono"] == "Caio"
+assert d["Gil"]["acao"] == "criar o card no chat em Negociação"
+assert d["Ivo"]["acao"].startswith("no CRM, mover de Follow-up · Sem resposta para Negociação")
+assert d["Zed"]["acao"].startswith("criar a cotação no CRM em Proposta Enviada")
+bl = g.anexar_funil(["@Bia · 3 clientes\n\nx", "*Sem dono* · quem assumir"], [d["Ana"], {"dono": None, "cliente": "Kim", "acao": "y"}, d["Teo"]])
+assert bl[0].endswith("• *Ana*: " + d["Ana"]["acao"]) and "*Funil: deixar CRM e chat iguais* (1)" in bl[0]
+assert bl[1].endswith("• *Kim*: y") and bl[2].startswith("@Caio · funil")
+print("ok: revisao de funil")

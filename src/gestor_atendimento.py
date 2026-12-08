@@ -66,7 +66,13 @@ EX_EQUIPE = {x.strip().lower() for x in (config.gestor_ex_equipe or "").split(",
 # Quem pode receber cliente (GESTOR_ATENDENTES, "Nome,Nome"; o dono nao assume atendimento, entao fica de fora).
 # So eles entram no equilibrio de carga e nas sugestoes de "quem assume". Vazio = sem equilibrio.
 ATENDENTES = [x.strip() for x in (config.gestor_atendentes or "").split(",") if x.strip()]
-COLUNAS_MOVEIS = ("Follow-Up", "Monitoramento", "Recuperação", "Perdido Recente")
+COLUNAS_MOVEIS = ("Follow-up · Sem resposta", "Follow-up · Reativação", "Monitoramento", "Não fechou")
+# Etapas de venda com o MESMO nome no Funil Comercial (CRM) e no funil Vendas (VollyChat), na ordem do processo.
+# Mesmo peso = etapas laterais (cliente decidindo ou sem responder): no empate vale o chat, que leu a conversa do dia.
+ORDEM_FUNIL = {"Aguardando Atendimento": 0, "Em Cotação": 1, "Monitoramento": 2, "Proposta Enviada": 3,
+               "Negociação": 4, "Follow-up · Sem resposta": 4, "Follow-up · Reativação": 4, "Fechamento": 5, "Emissão": 6}
+FINAL_CRM = {"Aprovado": "Emissão", "Perdido": "Não fechou"}  # coluna encerrada do CRM -> etapa do chat que bate
+PIPELINE_VENDAS = "Vendas"
 # Pos-venda (remarcacao, check-in, assento, reembolso...) e do dono do negocio (GESTOR_POS_VENDA, primeiro nome):
 # o bloco 🛎️ e gerado aqui, em codigo, e nunca vira tarefa de atendente. O sinal vem das etiquetas do VollyChat.
 POS_VENDA_DONO = (config.gestor_pos_venda or "").strip()
@@ -106,6 +112,17 @@ def _fone(s):
 
 def _primeiro(nome):
     return (nome or "").strip().split(" ")[0] or "?"
+
+
+def _responsavel(nome):
+    """Primeiro nome de quem pode ficar com o card; ex-equipe e quem nao atende (o dono) viram None = "Sem dono"."""
+    p = _primeiro(nome) if nome else None
+    return p if p and p.lower() not in EX_EQUIPE and (not ATENDENTES or p in ATENDENTES) else None
+
+
+def _nomes_membros(vc):
+    return {m["user_id"]: _primeiro(m.get("display_name")) if m.get("display_name")
+            else APELIDOS.get(m["user_id"][:8], "membro " + m["user_id"][:4]) for m in vc.memberships()}
 
 
 def _completo(nome):
@@ -192,7 +209,7 @@ def perda_definitiva(motivo, nota=None):
 
 def _acionavel(c):
     """Card que vira tarefa no briefing: Perdido Recente so conta com follow-up vencido ou de hoje."""
-    return c["coluna"] != "Perdido Recente" or (c.get("followup") or "").startswith(("atrasado", "hoje"))
+    return c["coluna"] != "Não fechou" or (c.get("followup") or "").startswith(("atrasado", "hoje"))
 
 
 SECOES = ("fechar", "followups", "novas", "monitoramento", "demais")  # ordem de trabalho
@@ -201,7 +218,7 @@ SECOES_IA = ("fechar", "followups", "novas", "monitoramento", "demais", "aguarda
 
 def secao_do_card(c):
     """Secao pela coluna do CRM (o codigo decide; a IA so pode subir para 'fechar' ou mandar para 'demais'/'aguardar')."""
-    if c["coluna"] == "Emissão":
+    if c["coluna"] in ("Emissão", "Fechamento"):
         return "fechar"
     if c.get("esperando_h"):
         return "followups"
@@ -297,10 +314,7 @@ def coletar_crm(agora, desde):
         entrou = _ts(p.get("stage_entered_at")) or _ts(p.get("created_at"))
         resumo = {"id": q["id"][:8], "cliente": nome_cliente(q),
                   "titulo": q.get("title"), "valor": q.get("total_value"),
-                  # ex-equipe e quem nao atende (o dono) nao ficam com card: vira "Sem dono"
-                  "responsavel": _primeiro(q.get("responsible_name")) if q.get("responsible_name")
-                  and _primeiro(q.get("responsible_name")).lower() not in EX_EQUIPE
-                  and (not ATENDENTES or _primeiro(q.get("responsible_name")) in ATENDENTES) else None}
+                  "responsavel": _responsavel(q.get("responsible_name"))}
         if entrou and entrou >= desde and col == "ganho":
             mov["aprovados"].append(resumo)
         if entrou and entrou >= desde and col == "perdido":
@@ -400,8 +414,7 @@ def historico_antigo(vc, agora, cards, fone_cliente, nomes):
 
 def coletar_chat(agora, desde, cards, fone_cliente, pos_venda=None):
     vc = VollyChat(config)
-    nomes = {m["user_id"]: _primeiro(m.get("display_name")) if m.get("display_name")
-             else APELIDOS.get(m["user_id"][:8], "membro " + m["user_id"][:4]) for m in vc.memberships()}
+    nomes = _nomes_membros(vc)
     janela = (agora - dt.timedelta(hours=HORAS_CHAT)).isoformat()
     convs = [c for c in vc.conversas(so_abertas=False, desde=janela)
              if not (c.get("contacts") or {}).get("is_group")
@@ -755,6 +768,105 @@ def bloco_pos_venda(cards, conversas, turno="manha"):
 ESPERA_NOVA_H, ESPERA_H, TETO_H, ITENS_POR_PESSOA, QUENTE_PCT = 2, 3, 48, 5, 60
 
 
+def comparar_funis(crm, chat):
+    """O que o dono tem de mover para o CRM e o funil Vendas do chat mostrarem a mesma etapa.
+    crm: cards do Funil Comercial [{fone, cliente, coluna, dono}] (abertos e encerrados ha pouco);
+    chat: cards abertos do funil Vendas [{fone, cliente, etapa, dono}]. Devolve [{dono, cliente, acao}].
+    CRM encerrado (Aprovado/Perdido) manda; aberto x aberto vale a etapa mais avancada; empate vale o chat."""
+    por_fone = {}
+    for c in crm:  # cliente com mais de um card: o aberto ganha do encerrado
+        if c["fone"] and (c["fone"] not in por_fone or (c["coluna"] in ORDEM_FUNIL and por_fone[c["fone"]]["coluna"] not in ORDEM_FUNIL)):
+            por_fone[c["fone"]] = c
+    difs, com_card = [], set()
+    for d in chat:
+        etapa = d["etapa"]
+        if etapa not in ORDEM_FUNIL and etapa != "Não fechou":
+            continue  # etapas de pos-venda/upsell do chat nao tem par no Funil Comercial
+        com_card.add(d["fone"])
+        c = por_fone.get(d["fone"]) if d["fone"] else None
+        if c is None:
+            if ORDEM_FUNIL.get(etapa, 0) >= 1:
+                difs.append({"dono": d["dono"], "cliente": d["cliente"],
+                             "acao": "criar a cotação no CRM em %s (o chat já está em %s)" % (etapa, etapa)})
+            continue
+        col, dono = c["coluna"], c["dono"] or d["dono"]
+        if col == etapa or FINAL_CRM.get(col) == etapa:
+            continue
+        if col in FINAL_CRM:
+            acao = "no chat, mover para %s (no CRM já está %s)" % (FINAL_CRM[col], col)
+        elif col not in ORDEM_FUNIL:
+            continue
+        elif etapa == "Não fechou":
+            acao = "no CRM, marcar como Perdido com o motivo (o chat está em Não fechou)"
+        elif etapa == "Emissão" and ORDEM_FUNIL[col] < ORDEM_FUNIL["Fechamento"]:
+            # card do chat que ficou em Emissao de uma venda antiga, com cotacao nova aberta no CRM
+            acao = ("conferir: se já emitiu, no CRM mover de %s para Emissão; se é viagem nova, "
+                    "no chat marcar o card antigo como ganho e criar outro em %s" % (col, col))
+        elif ORDEM_FUNIL[etapa] >= ORDEM_FUNIL[col]:
+            acao = "no CRM, mover de %s para %s (o chat já está em %s)" % (col, etapa, etapa)
+        else:
+            acao = "no chat, mover para %s (o CRM já está em %s)" % (col, col)
+        difs.append({"dono": dono, "cliente": c["cliente"], "acao": acao})
+    for f, c in por_fone.items():
+        if c["coluna"] in ORDEM_FUNIL and f not in com_card:
+            difs.append({"dono": c["dono"], "cliente": c["cliente"], "acao": "criar o card no chat em %s" % c["coluna"]})
+    return difs
+
+
+def coletar_funis(agora, dias=30):
+    """Cards do Funil Comercial e do funil Vendas do chat, para `comparar_funis`. Encerrados so dos ultimos `dias`."""
+    v, vc = Volly(), VollyChat(config)
+    funis = {f["id"]: f["name"] for f in v.crm_funis()}
+    titulos = {(c["funnel_id"], c["column_key"]): c["title"] for c in v.crm_colunas()}
+    cot = {q["id"]: q for q in v.crm_cotacoes()}
+    fone_cli = {c["id"]: _fone(c.get("phone")) for c in v.clientes()}
+    crm = []
+    for p in v.crm_placements():
+        q = cot.get(p["quote_id"])
+        if not q or funis.get(p["funnel_id"]) != "Funil Comercial":
+            continue
+        coluna = titulos.get((p["funnel_id"], p["column_key"]), p["column_key"])
+        entrou = _ts(p.get("stage_entered_at")) or _ts(p.get("created_at"))
+        if coluna in FINAL_CRM and (not entrou or (agora - entrou).days > dias):
+            continue
+        crm.append({"fone": fone_cli.get(q.get("client_id")) or "", "cliente": _completo(q.get("client_name")),
+                    "coluna": coluna, "dono": _responsavel(q.get("responsible_name"))})
+    pipe = [x["id"] for x in vc._tab("pipelines", "id,name") if x["name"] == PIPELINE_VENDAS]
+    etapas = {s["id"]: s["name"] for s in vc._tab("pipeline_stages", "id,name", {"pipeline_id": "in.(%s)" % ",".join(pipe)})}
+    deals = vc._tab("deals", "contact_id,stage_id,owner_user_id,title",
+                    {"pipeline_id": "in.(%s)" % ",".join(pipe), "status": "eq.open"}) if pipe else []
+    ids = sorted({d["contact_id"] for d in deals if d.get("contact_id")})
+    contatos = {}
+    for i in range(0, len(ids), 100):
+        for c in vc._tab("contacts", "id,phone,name,custom_name", {"id": "in.(%s)" % ",".join(ids[i:i + 100])}):
+            contatos[c["id"]] = c
+    nomes = _nomes_membros(vc)
+    chat = []
+    for d in deals:
+        c = contatos.get(d.get("contact_id"), {})
+        chat.append({"fone": _fone(c.get("phone")), "etapa": etapas.get(d["stage_id"], "?"),
+                     "cliente": _completo(c.get("custom_name") or c.get("name") or d.get("title")),
+                     "dono": _responsavel(nomes.get(d.get("owner_user_id")))})
+    return crm, chat
+
+
+def anexar_funil(blocos, difs):
+    """Poe 'Funil: deixar CRM e chat iguais' no fim da mensagem de cada dono (ou numa mensagem so dele)."""
+    por = defaultdict(list)
+    for d in difs:
+        por[d["dono"]].append(d)
+    for dono, ds in por.items():
+        linhas = ["*Funil: deixar CRM e chat iguais* (%d)" % len(ds)] + \
+                 ["• *%s*: %s" % (_nome(d["cliente"]), d["acao"]) for d in sorted(ds, key=lambda d: d["cliente"])]
+        cab = _marca(dono) if dono else "*Sem dono*"
+        i = next((k for k, b in enumerate(blocos) if b.startswith(cab)), None)
+        if i is None:
+            blocos.append("\n".join([cab + " · funil", ""] + linhas))
+        else:
+            blocos[i] += "\n\n" + "\n".join(linhas)
+    return blocos
+
+
 def quentes_da_manha(hist, cards, agora):
     """Leads que a IA deu como quentes no briefing de hoje e que seguem abertos no CRM: o que cobrar a tarde."""
     hoje = agora.astimezone(BRT).date()
@@ -1015,6 +1127,12 @@ def main():
     else:
         abertura = "\n\n".join(x for x in ("🌙 *Fechamento do dia* · %s\n%s" % (_dia(agora), topo), rodape) if x)
         blocos = montar_blocos(itens, ATENDENTES, dados["em_jogo_por_pessoa"], "Amanhã começa por", TOP_NOITE)
+        try:  # revisao de etapas so na noite; falha aqui nao derruba o fechamento do dia
+            difs = comparar_funis(*coletar_funis(agora))
+            numeros["funil_divergencias"] = len(difs)
+            blocos = anexar_funil(blocos, difs)
+        except Exception as e:
+            print("aviso: revisao do funil falhou (%s)" % str(e)[:200])
     pv_msg = bloco_pos_venda(list(pos_venda.values()), conversas_pv, turno)
     msgs = [abertura] + blocos + ([pv_msg] if pv_msg else [])
     mensagem = "\n\n".join(msgs)  # historico
