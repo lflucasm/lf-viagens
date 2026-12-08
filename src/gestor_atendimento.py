@@ -26,8 +26,10 @@ import datetime as dt
 import html
 import json
 import os
+import random
 import re
 import sys
+import time
 import urllib.request
 from collections import defaultdict
 
@@ -847,6 +849,9 @@ def partes(texto, limite=3400):
 
 # --- entrega e historico ---------------------------------------------
 
+WA_PAUSA_S = (25, 50)  # segundos entre mensagens no WhatsApp (sorteado a cada envio)
+
+
 class EntregaFalhouError(Exception):
     pass
 
@@ -871,7 +876,9 @@ def entregar(mensagens, so_whatsapp=False):
     aviso = ""
     if url and sessao and chave and grupo:
         try:
-            for parte in (p for m in mensagens for p in partes(m)):  # OpenWA recusa (400) texto acima de 4096
+            for i, parte in enumerate(p for m in mensagens for p in partes(m)):  # OpenWA recusa (400) texto acima de 4096
+                if i:  # intervalo humano e irregular entre mensagens: rajada no grupo parece disparo e o WhatsApp bloqueia
+                    time.sleep(random.uniform(*WA_PAUSA_S))
                 texto, mencoes = _para_whatsapp(parte)
                 req = urllib.request.Request(
                     "%s/api/sessions/%s/messages/send-text" % (url.rstrip("/"), sessao),
