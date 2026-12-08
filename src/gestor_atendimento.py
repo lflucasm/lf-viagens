@@ -108,6 +108,12 @@ def _primeiro(nome):
     return (nome or "").strip().split(" ")[0] or "?"
 
 
+def _completo(nome):
+    """Nome do cliente como esta no card do CRM ou no contato da Volly (sem espaco sobrando): com varias Anas,
+    so o primeiro nome nao diz qual e."""
+    return " ".join((nome or "").split()) or "?"
+
+
 def _horas(desde, agora):
     return round((agora - desde).total_seconds() / 3600, 1) if desde else None
 
@@ -253,6 +259,12 @@ def coletar_crm(agora, desde):
     emissoes = v.emissoes(inicio=desde.astimezone(BRT).date().isoformat())
     motivos = {m["id"]: m["label"] for m in v.crm_motivos_perda()}
 
+    cadastro = {c["id"]: c.get("name") for c in clientes}  # card as vezes so tem "Beatriz"; o cadastro, o nome todo
+
+    def nome_cliente(q):
+        return max((_completo(q.get("client_name")), _completo(cadastro.get(q.get("client_id")))),
+                   key=lambda n: (n != "?", len(n)))
+
     hoje = agora.astimezone(BRT).date().isoformat()
     followup = {}
     for f in v.crm_followups():
@@ -275,7 +287,7 @@ def coletar_crm(agora, desde):
             viajando = bool(prox and ultima and ultima >= agora and p["column_key"] == "em_viagem")
             if any(etapa.lower().startswith(e) for e in PV_ETAPAS) or (dias is not None and dias <= 7):
                 pos_venda[q.get("client_id") or q["id"]] = {
-                    "id": q["id"][:8], "cliente": _primeiro(q.get("client_name")), "titulo": q.get("title"),
+                    "id": q["id"][:8], "cliente": nome_cliente(q), "titulo": q.get("title"),
                     "etapa": etapa, "embarque": prox.strftime("%d/%m %H:%M") if prox else None,
                     "dias_para_embarque": round(dias, 1) if dias is not None else None, "viajando": viajando,
                     "companhia": cia, "localizador": loc}
@@ -283,7 +295,7 @@ def coletar_crm(agora, desde):
             continue
         col = p["column_key"]
         entrou = _ts(p.get("stage_entered_at")) or _ts(p.get("created_at"))
-        resumo = {"id": q["id"][:8], "cliente": _primeiro(q.get("client_name")),
+        resumo = {"id": q["id"][:8], "cliente": nome_cliente(q),
                   "titulo": q.get("title"), "valor": q.get("total_value"),
                   # ex-equipe e quem nao atende (o dono) nao ficam com card: vira "Sem dono"
                   "responsavel": _primeiro(q.get("responsible_name")) if q.get("responsible_name")
@@ -427,7 +439,7 @@ def coletar_chat(agora, desde, cards, fone_cliente, pos_venda=None):
         cid = card_do_cliente.get(fone_cliente.get(_fone(ct.get("phone"))))
         if cid:
             cards[cid]["followup_da_luna"] = luna[l["conversation_id"]]
-        agenda_luna.append(dict(luna[l["conversation_id"]], contato=_primeiro(ct.get("custom_name") or ct.get("name")),
+        agenda_luna.append(dict(luna[l["conversation_id"]], contato=_completo(ct.get("custom_name") or ct.get("name")),
                                 card=cid[:8] if cid else None))
     agenda_luna.sort(key=lambda x: x["proximo_contato"] or "")
 
@@ -437,7 +449,7 @@ def coletar_chat(agora, desde, cards, fone_cliente, pos_venda=None):
         if not ms:
             continue
         contato = c.get("contacts") or {}
-        nome = _primeiro(contato.get("custom_name") or contato.get("name"))
+        nome = _completo(contato.get("custom_name") or contato.get("name"))
         pv_card = (pos_venda or {}).get(fone_cliente.get(_fone(contato.get("phone"))))
         tipos = tipos_pos_venda(_tags(c))
         reais_pv = [m for m in ms if _papel(m, nomes) not in ("NOTA", "AUTOMACAO")]
@@ -465,6 +477,8 @@ def coletar_chat(agora, desde, cards, fone_cliente, pos_venda=None):
         quem = [_papel(m, nomes) for m in reais if _papel(m, nomes).startswith("EQUIPE") and _papel(m, nomes) != "EQUIPE(ex-membro)"]
         if cid:
             cards[cid]["conversa"] = texto
+            if len(nome) > len(cards[cid]["cliente"]):  # card com so "Ana" e contato "Ana Paula Souza": fica o mais completo
+                cards[cid]["cliente"] = nome
             if h:
                 cards[cid]["esperando_h"] = h
         elif any(_papel(m, nomes) == "CLIENTE" for m in ms):
@@ -771,7 +785,7 @@ def checagem(cards, esperando, conversas_pv=(), turno="meio", quentes=(), agora=
             vistos.add(card["id"])
         quem = e.get("ultimo_do_time") or ""
         itens[dono((card or {}).get("responsavel") or (quem[7:-1] if quem.startswith("EQUIPE(") else None))].append((
-            e["horas_esperando"], _primeiro(e.get("contato")), (card or {}).get("titulo") or "sem card no CRM", "cliente esperando"))
+            e["horas_esperando"], _completo(e.get("contato")), (card or {}).get("titulo") or "sem card no CRM", "cliente esperando"))
     for c in cards.values():
         h = c.get("horas_na_coluna")
         if c["coluna"] == "Aguardando Atendimento" and c["id"] not in vistos and h is not None \

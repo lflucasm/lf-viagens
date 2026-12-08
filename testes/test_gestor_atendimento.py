@@ -94,7 +94,8 @@ m = "\n\n".join(ms)
 assert ms[0].startswith("⏰ *Checagem 13h*") and "Pendências: 2 esperando resposta · 1 cotação nova parada" in ms[0]
 assert "@Ana · 1 pendência\n1. *Zé* · NAT > SP\n   → Responder agora (cotação nova parada há 5h)" in m
 assert "Li" not in m and "Velho" not in m and "Edu" not in m                       # novo demais, velho demais, espera curta
-assert "@Carla · 1 pendência\n1. *Bia* · sem card no CRM" in m                       # primeiro nome, dono = quem falou por ultimo
+assert "@Carla · 1 pendência\n1. *Bia Souza* · sem card no CRM" in m                 # nome completo, dono = quem falou por ultimo
+assert g._completo("  Ana   Paula Souza ") == "Ana Paula Souza" and g._completo(None) == "?"
 assert "*Sem dono* · @Ana @Carla, quem assumir responde" in m and "   → Assumir e responder (cliente esperando há 6h)" in m
 assert g.checagem({}, []) is None
 # dono do negocio nao e atendente -> Sem dono; espera acima de 48h fica para o briefing; mesmo cliente 1 vez
