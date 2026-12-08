@@ -733,13 +733,38 @@ def monitoramento_vencido(cards, avaliacoes, agora):
     return sorted(saida, key=lambda x: -(x["dias"] or 0))
 
 
-def linha_monitoramento(vencidos):
+def linha_monitoramento(vencidos, noite=False):
     if not vencidos:
         return []
+    if noite:
+        return ["", "*Monitoramento sem check* (%d): %s. Começar amanhã por eles." % (
+            len(vencidos), ", ".join(_nome(x["cliente"]) for x in vencidos))]
     nomes = ", ".join("%s (%s)" % (_nome(x["cliente"]), "há %d dias" % x["dias"] if x["avaliado"] else "nunca avaliado")
                       for x in vencidos)
     return ["", "*Monitoramento · todo o time* (%d): avaliar hoje o voo e o preço de %s. "
                 "Ao avaliar, concluir a tarefa na Volly." % (len(vencidos), nomes)]
+
+
+def irmas_para_concluir(tarefas):
+    """A tarefa de monitoramento sai 1 por atendente, ligadas pelo group_id: se alguem concluiu, as outras do grupo
+    ficam pendentes e um segundo atendente refaria a mesma busca. Devolve os ids a concluir."""
+    grupos = defaultdict(list)
+    for t in tarefas:
+        if t.get("group_id") and "monitor" in (t.get("title") or "").lower():
+            grupos[t["group_id"]].append(t)
+    return [t["id"] for ts in grupos.values() if any(t["status"] == "concluida" for t in ts)
+            for t in ts if t["status"] != "concluida"]
+
+
+def sincronizar_monitoramento(aplicar):
+    """20h30: da baixa nas tarefas de monitoramento cujo par ja foi concluido. Unica escrita do gestor na Volly
+    (pedido do Lucas, 08/12/2026): so mexe em status de tarefa, nunca em card do CRM."""
+    v = Volly()
+    ids = irmas_para_concluir(v._tab("team_tasks", "id,group_id,status,title", {"source_quote_id": "not.is.null"}))
+    if ids and aplicar:
+        v._mf._requisitar(v._mf.cfg.supabase_url + "/rest/v1/team_tasks?id=in.(%s)" % ",".join(ids), "PATCH",
+                          {"status": "concluida"}, {"Content-Type": "application/json", "Prefer": "return=minimal"})
+    return len(ids)
 
 
 def avaliacoes_monitoramento():
@@ -1169,6 +1194,12 @@ def main():
         blocos = montar_blocos(itens, ATENDENTES, dados["em_jogo_por_pessoa"])
     else:
         abertura = "\n\n".join(x for x in ("🌙 *Fechamento do dia* · %s\n%s" % (_dia(agora), topo), rodape) if x)
+        try:  # antes de fechar o dia: um atendente checou -> a tarefa do outro sai como checada
+            n = sincronizar_monitoramento(aplicar=not a.plano)
+            print("monitoramento: %d tarefa(s) do par %s" % (n, "a concluir (--plano)" if a.plano else "concluida(s)"))
+            abertura += "\n".join(linha_monitoramento(monitoramento_vencido(cards, avaliacoes_monitoramento(), agora), noite=True))
+        except Exception as e:
+            print("aviso: monitoramento nao sincronizado (%s)" % str(e)[:200])
         blocos = montar_blocos(itens, ATENDENTES, dados["em_jogo_por_pessoa"], "Amanhã começa por", TOP_NOITE)
         try:  # revisao de etapas so na noite; falha aqui nao derruba o fechamento do dia
             difs = comparar_funis(*coletar_funis(agora))

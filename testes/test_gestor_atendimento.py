@@ -254,3 +254,14 @@ l = g.linha_monitoramento(mv)[1]
 assert "(2)" in l and "Rui (nunca avaliado)" in l and "Ana (há 3 dias)" in l
 assert g.linha_monitoramento([]) == []
 print("ok: monitoramento")
+
+# par de tarefas de monitoramento: um concluiu -> o outro sai concluido
+tk = [{"id": "a1", "group_id": "g1", "status": "concluida", "title": "Ana | Monitoramento"},
+      {"id": "a2", "group_id": "g1", "status": "pendente", "title": "Ana | Monitoramento"},
+      {"id": "b1", "group_id": "g2", "status": "pendente", "title": "Rui | Monitoramento"},
+      {"id": "b2", "group_id": "g2", "status": "pendente", "title": "Rui | Monitoramento"},
+      {"id": "c1", "group_id": "g3", "status": "concluida", "title": "Transferencia"},
+      {"id": "c2", "group_id": "g3", "status": "todo", "title": "Transferencia"}]   # outra tarefa: nao mexe
+assert g.irmas_para_concluir(tk) == ["a2"]
+assert "Rui" in g.linha_monitoramento([{"cliente": "rui", "dias": 3, "avaliado": True}], noite=True)[1]
+print("ok: par de monitoramento")
