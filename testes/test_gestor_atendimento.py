@@ -91,10 +91,10 @@ es = [{"contato": "Bia Souza", "card": None, "horas_esperando": 4, "ultimo_do_ti
       {"contato": "Edu", "card": None, "horas_esperando": 2, "ultimo_do_time": None}]
 ms = g.checagem(cs, es)
 m = "\n\n".join(ms)
-assert ms[0].startswith("⏰ *Checagem 13h*") and "Pendências: 2 esperando resposta · 1 cotação nova parada" in ms[0]
-assert "@Ana · 1 pendência\n1. *Zé* · NAT > SP\n   → Responder agora (cotação nova parada há 5h)" in m
+assert ms[0].startswith("⏰ *Checagem 13h*") and "*Pendências agora*: 2 esperando resposta · 1 cotação nova parada" in ms[0]
+assert "@Ana · 1 pendência\n\n*Responder agora*\n1. *Zé* · NAT > SP\n   → Responder agora (cotação nova parada há 5h)" in m
 assert "Li" not in m and "Velho" not in m and "Edu" not in m                       # novo demais, velho demais, espera curta
-assert "@Carla · 1 pendência\n1. *Bia Souza* · sem card no CRM" in m                 # nome completo, dono = quem falou por ultimo
+assert "@Carla · 1 pendência\n\n*Responder agora*\n1. *Bia Souza* · sem card no CRM" in m                 # nome completo, dono = quem falou por ultimo
 assert g._completo("  Ana   Paula Souza ") == "Ana Paula Souza" and g._completo(None) == "?"
 assert "*Sem dono* · @Ana @Carla, quem assumir responde" in m and "   → Assumir e responder (cliente esperando há 6h)" in m
 assert g.checagem({}, []) is None
@@ -111,10 +111,24 @@ hist = [{"criado_em": "2026-12-08T11:00:00+00:00", "turno": "manha", "previsoes"
             {"quote_id": "c1", "chance_pct": 74}, {"quote_id": "c2", "chance_pct": 50}, {"quote_id": "fechado", "chance_pct": 90}]},
         {"criado_em": "2026-12-07T11:00:00+00:00", "turno": "manha", "previsoes": [{"quote_id": "c3", "chance_pct": 80}]}]
 q = g.quentes_da_manha(hist, cs, agora)
-assert q == [{"cliente": "Zé", "chance": 74, "dono": "Ana"}], q
+assert [(x["cliente"], x["chance"], x["dono"], x["parado"]) for x in q] == [("Zé", 74, "Ana", True)], q
 mt = g.checagem({}, [], (), "tarde", q, agora)
-assert mt[0].startswith("⏳ *Checagem 17h* · ter 08/12") and "1 quente da manhã ainda aberto" in mt[0]
-assert mt[1] == "@Ana\n\n*Quentes da manhã ainda abertos*: Zé 74%\n   → Último toque hoje: fechar ou marcar o próximo passo com data"
+assert mt[0].startswith("⏳ *Checagem 17h* · ter 08/12") and "1 quente da manhã sem avanço" in mt[0]
+assert mt[1] == ("@Ana · 1 pendência\n\n*Quentes da manhã sem avanço* · último toque hoje\n1. *Zé* · NAT > SP · 74%\n"
+                 "   → Fechar ou marcar o próximo passo com data"), mt[1]
+# 13h completo: placar desde o bom dia, valor, acao da manha, o que andou, em jogo, quem esta em dia
+hist[0]["previsoes"][0].update(acao="enviar a proposta revisada", motivo="pediu desconto")
+cs2 = dict(cs, a={"id": "ca", "cliente": "Lu", "coluna": "Proposta Enviada", "horas_na_coluna": 2, "titulo": "Z", "responsavel": "Carla"})
+cs2["1"] = dict(cs["1"], valor=3600)
+mov = {"aprovados": [{"cliente": "Mo", "valor": 8000, "responsavel": "Ana"}], "cards_novos": [{}, {}], "perdidos": []}
+mc = g.checagem(cs2, [], (), "meio", g.quentes_da_manha(hist, cs2, agora), agora, mov, {"Ana": 20000}, (), 6)
+assert "*Desde o bom dia*: 1 aprovado (R$ 8 mil) · 2 cards novos · 1 andou de etapa" in mc[0], mc[0]
+ana = next(x for x in mc if x.startswith("@Ana"))
+assert ana.startswith("@Ana · 2 pendências · R$ 20 mil em jogo") and "1. *Zé* · NAT > SP · R$ 3,6 mil" in ana
+assert "   → Enviar a proposta revisada (pediu desconto)" in ana and "*Andou desde o bom dia*: Mo (aprovado)" in ana
+assert "@Carla · tudo em dia\n\n*Andou desde o bom dia*: Lu (Proposta Enviada)" in mc
+# quente que andou de coluna desde a manha nao e cobrado
+assert not g.quentes_da_manha(hist, dict(cs, **{"1": dict(cs["1"], coluna="Proposta Enviada", horas_na_coluna=1)}), agora)[0]["parado"]
 assert g.quentes_da_manha([], cs, agora) == []
 
 # pos-venda: tipos pelas etiquetas, proximo embarque, bloco em codigo, insercao antes do "Sem dono"
@@ -178,7 +192,8 @@ its = g.aplicar_ia(its, ia)
 sec = {i["id"]: i["secao"] for i in its}
 assert sec["c7"] == "fechar" and sec["c2"] == "demais" and sec["c4"] == "followups"  # card nao e ignorado; coluna manda
 assert sec["c8"] == "puxar" and sec["c11"] == "followups" and "conv-2" not in sec and sec["conv-1"] == "novas"
-assert g.previsoes_dos_itens(its) == [{"quote_id": "c7", "cliente": "Ot", "chance_pct": 85, "motivo": "pediu para emitir"}]
+assert [{k: v for k, v in x.items() if k != "acao"} for x in g.previsoes_dos_itens(its)] == [
+    {"quote_id": "c7", "cliente": "Ot", "chance_pct": 85, "motivo": "pediu para emitir"}] and g.previsoes_dos_itens(its)[0]["acao"]
 msgs = g.montar_blocos(its, ["Ana", "Bia"], {"Ana": 38000})
 txt = "\n\n".join(msgs)
 for cli in ("Ana1", "Ze", "Lu", "Mo", "Ni", "Ot", "Pa", "Qu", "Sa", "Tia"):

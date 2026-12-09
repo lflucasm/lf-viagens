@@ -64,6 +64,7 @@ jobs:
           GESTOR_EX_EQUIPE: ${{ secrets.GESTOR_EX_EQUIPE }}
           GESTOR_ATENDENTES: ${{ secrets.GESTOR_ATENDENTES }}
           GESTOR_POS_VENDA: ${{ secrets.GESTOR_POS_VENDA }}
+          GESTOR_WHATSAPP: ${{ secrets.GESTOR_WHATSAPP }}  # "Nome=55DDDnumero,...": @Nome vira marcacao de verdade no grupo
           # WhatsApp do time (vazios = cai no Telegram)
           OPENWA_URL: ${{ secrets.OPENWA_URL }}
           OPENWA_SESSION_ID: ${{ secrets.OPENWA_SESSION_ID }}
