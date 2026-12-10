@@ -91,12 +91,12 @@ es = [{"contato": "Bia Souza", "card": None, "horas_esperando": 4, "ultimo_do_ti
       {"contato": "Edu", "card": None, "horas_esperando": 2, "ultimo_do_time": None}]
 ms = g.checagem(cs, es)
 m = "\n\n".join(ms)
-assert ms[0].startswith("⏰ *Checagem 13h*") and "*Pendências agora*: 2 esperando resposta · 1 cotação nova parada" in ms[0]
-assert "@Ana · 1 pendência\n\n*Responder agora*\n1. *Zé* · NAT > SP\n   → Responder agora (cotação nova parada há 5h)" in m
+assert ms[0].startswith("⏰ *Checagem 13h*") and "⏳ *Pendências agora*: 2 esperando resposta · 1 cotação nova parada" in ms[0]
+assert "@Ana · 1 pendência\n\n🔴 *Responder agora*\n1. *Zé* · NAT > SP\n   → Responder agora (cotação nova parada há 5h)" in m
 assert "Li" not in m and "Velho" not in m and "Edu" not in m                       # novo demais, velho demais, espera curta
-assert "@Carla · 1 pendência\n\n*Responder agora*\n1. *Bia Souza* · sem card no CRM" in m                 # nome completo, dono = quem falou por ultimo
+assert "@Carla · 1 pendência\n\n🔴 *Responder agora*\n1. *Bia Souza* · sem card no CRM" in m                 # nome completo, dono = quem falou por ultimo
 assert g._completo("  Ana   Paula Souza ") == "Ana Paula Souza" and g._completo(None) == "?"
-assert "*Sem dono* · @Ana @Carla, quem assumir responde" in m and "   → Assumir e responder (cliente esperando há 6h)" in m
+assert "🙋 *Sem dono* · @Ana @Carla, quem assumir responde" in m and "   → Assumir e responder (cliente esperando há 6h)" in m
 assert g.checagem({}, []) is None
 # dono do negocio nao e atendente -> Sem dono; espera acima de 48h fica para o briefing; mesmo cliente 1 vez
 m2 = "\n".join(g.checagem({"9": {"id": "c9", "cliente": "Nina", "coluna": "Follow-up · Sem resposta", "titulo": "T", "responsavel": "Lucas"}},
@@ -114,7 +114,7 @@ q = g.quentes_da_manha(hist, cs, agora)
 assert [(x["cliente"], x["chance"], x["dono"], x["parado"]) for x in q] == [("Zé", 74, "Ana", True)], q
 mt = g.checagem({}, [], (), "tarde", q, agora)
 assert mt[0].startswith("⏳ *Checagem 17h* · ter 08/12") and "1 quente da manhã sem avanço" in mt[0]
-assert mt[1] == ("@Ana · 1 pendência\n\n*Quentes da manhã sem avanço* · último toque hoje\n1. *Zé* · NAT > SP · 74%\n"
+assert mt[1] == ("@Ana · 1 pendência\n\n🔥 *Quentes da manhã sem avanço* · último toque hoje\n1. *Zé* · NAT > SP · 74%\n"
                  "   → Fechar ou marcar o próximo passo com data"), mt[1]
 # 13h completo: placar desde o bom dia, valor, acao da manha, o que andou, em jogo, quem esta em dia
 hist[0]["previsoes"][0].update(acao="enviar a proposta revisada", motivo="pediu desconto")
@@ -122,11 +122,11 @@ cs2 = dict(cs, a={"id": "ca", "cliente": "Lu", "coluna": "Proposta Enviada", "ho
 cs2["1"] = dict(cs["1"], valor=3600)
 mov = {"aprovados": [{"cliente": "Mo", "valor": 8000, "responsavel": "Ana"}], "cards_novos": [{}, {}], "perdidos": []}
 mc = g.checagem(cs2, [], (), "meio", g.quentes_da_manha(hist, cs2, agora), agora, mov, {"Ana": 20000}, (), 6)
-assert "*Desde o bom dia*: 1 aprovado (R$ 8 mil) · 2 cards novos · 1 andou de etapa" in mc[0], mc[0]
+assert "📊 *Desde o bom dia*: 1 aprovado (R$ 8 mil) · 2 cards novos · 1 andou de etapa" in mc[0], mc[0]
 ana = next(x for x in mc if x.startswith("@Ana"))
 assert ana.startswith("@Ana · 2 pendências · R$ 20 mil em jogo") and "1. *Zé* · NAT > SP · R$ 3,6 mil" in ana
-assert "   → Enviar a proposta revisada (pediu desconto)" in ana and "*Andou desde o bom dia*: Mo (aprovado)" in ana
-assert "@Carla · tudo em dia\n\n*Andou desde o bom dia*: Lu (Proposta Enviada)" in mc
+assert "   → Enviar a proposta revisada (pediu desconto)" in ana and "✅ *Andou desde o bom dia*: Mo (aprovado)" in ana
+assert "@Carla · tudo em dia\n\n✅ *Andou desde o bom dia*: Lu (Proposta Enviada)" in mc
 # quente que andou de coluna desde a manha nao e cobrado
 assert not g.quentes_da_manha(hist, dict(cs, **{"1": dict(cs["1"], coluna="Proposta Enviada", horas_na_coluna=1)}), agora)[0]["parado"]
 assert g.quentes_da_manha([], cs, agora) == []
@@ -148,7 +148,7 @@ cards_pv = [{"cliente": "Ivo", "titulo": "NAT > SP", "embarque": "08/12 21:30", 
 conv_pv = [{"contato": "Rita", "tipos": ["Reembolso"], "card": "SP > MIA", "embarque_em_dias": 40, "horas_esperando": 5.2},
            {"contato": "Leo", "tipos": ["Sem etiqueta"], "card": "NAT > SP", "embarque_em_dias": 1.4, "horas_esperando": None}]
 b = g.bloco_pos_venda(cards_pv, conv_pv)
-assert b.startswith("*Pós-venda*") and "1. *Rita* · SP > MIA · Reembolso · esperando há 5h\n   → Abrir o pedido" in b
+assert b.startswith("🛎️ *Pós-venda*") and "1. *Rita* · SP > MIA · Reembolso · esperando há 5h\n   → Abrir o pedido" in b
 assert "etiqueta PV" in b and "embarca amanhã" in b
 assert b.index("Rita") < b.index("Leo")
 # embarque/check-in/viajando ficam no CRM: so entram clientes pedindo algo
@@ -186,7 +186,12 @@ assert "c10" not in {i["id"] for i in its}                                      
 ia = [{"id": "c7", "assunto": "NAT → SP", "acao": "ligar e fechar o pagamento.", "motivo": "pediu para emitir",
        "secao": "fechar", "chance_pct": 85, "prioridade": 90},
       {"id": "c2", "assunto": "x", "acao": "y", "motivo": "z", "secao": "ignorar", "chance_pct": None, "prioridade": 1},
-      {"id": "c4", "assunto": "a", "acao": "b", "motivo": "c", "secao": "novas", "chance_pct": None, "prioridade": 50},
+      {"id": "c4", "assunto": "a", "acao": "b", "motivo": "sem resposta há 9 dias", "secao": "novas", "chance_pct": None,
+       "prioridade": 50, "etapa_certa": "Follow-up · Sem resposta"},
+      {"id": "c5", "assunto": "a", "acao": "b", "motivo": "cliente aprovou", "secao": "fechar", "chance_pct": None,
+       "prioridade": 60, "etapa_certa": "Fechamento", "motivo_etapa": "aprovou e mandou dados em 09/12"},
+      {"id": "c6", "assunto": "a", "acao": "b", "motivo": "c", "secao": "followups", "chance_pct": None,
+       "prioridade": 10, "etapa_certa": "inventada"},
       {"id": "conv-2", "assunto": "", "acao": "", "motivo": "", "secao": "ignorar", "chance_pct": None, "prioridade": 0}]
 its = g.aplicar_ia(its, ia)
 sec = {i["id"]: i["secao"] for i in its}
@@ -198,18 +203,18 @@ msgs = g.montar_blocos(its, ["Ana", "Bia"], {"Ana": 38000})
 txt = "\n\n".join(msgs)
 for cli in ("Ana1", "Ze", "Lu", "Mo", "Ni", "Ot", "Pa", "Qu", "Sa", "Tia"):
     assert txt.count("*%s*" % cli) + txt.count(" %s," % cli) + txt.count(" %s\n" % cli) + txt.endswith(" " + cli) == 1, (cli, txt)
-assert len(msgs) == 3 and msgs[0].startswith("@Ana · 7 clientes · R$ 38 mil em jogo\n\n*Prioridades, nesta ordem*\n1. ")
-assert msgs[1].startswith("@Bia · 1 cliente") and msgs[2].startswith("*Sem dono* · @Ana @Bia, quem assumir troca")
+assert len(msgs) == 3 and msgs[0].startswith("@Ana · 7 clientes · R$ 38 mil em jogo\n\n🎯 *Prioridades, nesta ordem*\n1. ")
+assert msgs[1].startswith("@Bia · 1 cliente") and msgs[2].startswith("🙋 *Sem dono* · @Ana @Bia, quem assumir troca")
 assert "1. *Ot* · NAT → SP · R$ 7 mil · 85%\n   → Ligar e fechar o pagamento (pediu para emitir)" in msgs[0]
 assert msgs[0].index("*Ot*") < msgs[0].index("*Ana1*")     # fechar: maior prioridade primeiro
-assert "\n*Na fila* (1): " in msgs[0] and "*Só atualizar o CRM* (1): Ze" in msgs[0] and "*Puxar do Ana, se tiver folga* (1): Pa" in msgs[1]
+assert "\n📋 *Na fila* (1): " in msgs[0] and "🗂️ *Só atualizar o CRM* (1): Ze" in msgs[0] and "🤝 *Puxar do Ana, se tiver folga* (1): Pa" in msgs[1]
 assert "5. " in msgs[0] and "6. " not in msgs[0] and "🔥" not in txt and "👉" not in txt
 assert g.montar_blocos([], ["Ana"], {}) == ["@Ana · tudo em dia"]
 assert len(g.montar_blocos(its, ["Ana", "Bia"], {}, "Amanhã começa por", g.TOP_NOITE)[0].split("\n   → ")) == 4  # 3 acoes
 # abertura das 08h: quentes >= 60% por valor esperado, ordem, Luna de hoje
 ab = g.abertura_manha(dt.datetime(2026, 12, 8, 8, 0, tzinfo=g.BRT), "Ontem: 2 vendas.", its,
                       [{"proximo_contato": "08/12 09:00"}, {"proximo_contato": "09/12 09:00"}])
-assert ab.startswith("☀️ *Bom dia, time* · ter 08/12\nOntem: 2 vendas.") and "*Onde está a venda hoje* (1 quente, R$ 7 mil):\nOt 85% (Ana)" in ab
+assert ab.startswith("☀️ *Bom dia, time* · ter 08/12\nOntem: 2 vendas.") and "💰 *Onde está a venda hoje* (1 quente, R$ 7 mil):\nOt 85% (Ana)" in ab
 assert "Luna faz 1 follow-up hoje" in ab and "*Ordem para todos*" in ab
 # mencao: '@Nome' vira numero + mentions so para quem tem numero
 g.FONES = {"Ana": "5584999990000"}
@@ -222,37 +227,16 @@ assert all(len(p) <= 1500 for p in ps) and "\n\n".join(ps) == longo and len(ps) 
 
 print("ok")
 
-# revisao de etapas CRM x chat (20h30)
-crm = [{"fone": "1", "cliente": "Ana", "coluna": "Proposta Enviada", "dono": "Bia"},     # chat mais avancado -> mexe no CRM
-       {"fone": "2", "cliente": "Rui", "coluna": "Emissão", "dono": "Bia"},              # CRM mais avancado -> mexe no chat
-       {"fone": "3", "cliente": "Lia", "coluna": "Aprovado", "dono": None},              # encerrado bate com Emissao
-       {"fone": "4", "cliente": "Teo", "coluna": "Perdido", "dono": "Caio"},             # encerrado manda
-       {"fone": "5", "cliente": "Gil", "coluna": "Negociação", "dono": "Bia"},           # sem card no chat
-       {"fone": "6", "cliente": "Ivo", "coluna": "Follow-up · Sem resposta", "dono": "Bia"},
-       {"fone": "8", "cliente": "Bel", "coluna": "Perdido", "dono": "Bia"},              # card velho perdido...
-       {"fone": "8", "cliente": "Bel", "coluna": "Em Cotação", "dono": "Bia"},
-       {"fone": "11", "cliente": "Eva", "coluna": "Proposta Enviada", "dono": "Bia"}]           # ...e um aberto: vale o aberto
-chat = [{"fone": "1", "cliente": "Ana", "etapa": "Negociação", "dono": None},
-        {"fone": "2", "cliente": "Rui", "etapa": "Proposta Enviada", "dono": "Bia"},
-        {"fone": "3", "cliente": "Lia", "etapa": "Emissão", "dono": None},
-        {"fone": "4", "cliente": "Teo", "etapa": "Negociação", "dono": None},
-        {"fone": "6", "cliente": "Ivo", "etapa": "Negociação", "dono": None},           # empate lateral: vale o chat
-        {"fone": "7", "cliente": "Noa", "etapa": "Cotação enviada", "dono": "Bia"},     # etapa fora do funil: ignora
-        {"fone": "9", "cliente": "Zed", "etapa": "Proposta Enviada", "dono": "Bia"},    # sem cotacao no CRM
-        {"fone": "8", "cliente": "Bel", "etapa": "Em Cotação", "dono": "Bia"},
-        {"fone": "10", "cliente": "Oto", "etapa": "Voltou da viagem", "dono": "Bia"},  # pos-venda: ignora
-        {"fone": "11", "cliente": "Eva", "etapa": "Emissão", "dono": "Bia"}]           # venda antiga no chat, cotacao nova no CRM
-d = {x["cliente"]: x for x in g.comparar_funis(crm, chat)}
-assert set(d) == {"Ana", "Rui", "Teo", "Gil", "Ivo", "Zed", "Eva"}, d
-assert d["Eva"]["acao"].startswith("conferir: se já emitiu, no CRM mover de Proposta Enviada para Emissão")
-assert d["Ana"]["acao"].startswith("no CRM, mover de Proposta Enviada para Negociação") and d["Ana"]["dono"] == "Bia"
-assert d["Rui"]["acao"].startswith("no chat, mover para Emissão")
-assert d["Teo"]["acao"].startswith("no chat, mover para Não fechou") and d["Teo"]["dono"] == "Caio"
-assert d["Gil"]["acao"] == "criar o card no chat em Negociação"
-assert d["Ivo"]["acao"].startswith("no CRM, mover de Follow-up · Sem resposta para Negociação")
-assert d["Zed"]["acao"].startswith("criar a cotação no CRM em Proposta Enviada")
-bl = g.anexar_funil(["@Bia · 3 clientes\n\nx", "*Sem dono* · quem assumir"], [d["Ana"], {"dono": None, "cliente": "Kim", "acao": "y"}, d["Teo"]])
-assert bl[0].endswith("• *Ana*: " + d["Ana"]["acao"]) and "*Funil: deixar CRM e chat iguais* (1)" in bl[0]
+# revisao de funil (20h30): card do CRM x conversa; VollyChat fora. So Funil Comercial, so etapa valida e diferente.
+for it in its:
+    it["funil"] = "Recuperação de Venda" if it["id"] == "c10" else "Funil Comercial"
+d = {x["cliente"]: x for x in g.divergencias_funil(its)}
+# Lu: etapa certa = coluna atual; Ni: etapa inventada pela IA; sem etapa_certa: nada
+assert set(d) == {"Mo"}, d
+assert d["Mo"] == {"dono": "Ana", "cliente": "Mo", "acao": "mover de Follow-up · Sem resposta para Fechamento (aprovou e mandou dados em 09/12)"}
+bl = g.anexar_funil(["@Ana · 3 clientes\n\nx", "🙋 *Sem dono* · quem assumir"], [d["Mo"], {"dono": None, "cliente": "Kim", "acao": "y"},
+                                                                               {"dono": "Caio", "cliente": "Teo", "acao": "z"}])
+assert bl[0].endswith("🧭 *Funil: card do CRM x conversa* (1)\n• *Mo*: " + d["Mo"]["acao"])
 assert bl[1].endswith("• *Kim*: y") and bl[2].startswith("@Caio · funil")
 print("ok: revisao de funil")
 

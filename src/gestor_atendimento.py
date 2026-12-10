@@ -67,12 +67,12 @@ EX_EQUIPE = {x.strip().lower() for x in (config.gestor_ex_equipe or "").split(",
 # So eles entram no equilibrio de carga e nas sugestoes de "quem assume". Vazio = sem equilibrio.
 ATENDENTES = [x.strip() for x in (config.gestor_atendentes or "").split(",") if x.strip()]
 COLUNAS_MOVEIS = ("Follow-up · Sem resposta", "Follow-up · Reativação", "Monitoramento", "Não fechou")
-# Etapas de venda com o MESMO nome no Funil Comercial (CRM) e no funil Vendas (VollyChat), na ordem do processo.
-# Mesmo peso = etapas laterais (cliente decidindo ou sem responder): no empate vale o chat, que leu a conversa do dia.
-ORDEM_FUNIL = {"Aguardando Atendimento": 0, "Em Cotação": 1, "Monitoramento": 2, "Proposta Enviada": 3,
-               "Negociação": 4, "Follow-up · Sem resposta": 4, "Follow-up · Reativação": 4, "Fechamento": 5, "Emissão": 6}
-FINAL_CRM = {"Aprovado": "Emissão", "Perdido": "Não fechou"}  # coluna encerrada do CRM -> etapa do chat que bate
-PIPELINE_VENDAS = "Vendas"
+# Colunas de perda criadas depois (sem column_key fixo): o card ali esta encerrado e nao vira tarefa.
+COLUNAS_ENCERRADAS = ("Não voltou",)
+# Etapas do Funil Comercial que a IA pode indicar como a certa para o card, lendo a conversa (revisao das 20h30).
+# O VollyChat fica de fora: as etiquetas e o funil de la sao da Luna; quem segue o cliente e o card do CRM.
+ETAPAS_CRM = ("Aguardando Atendimento", "Em Cotação", "Monitoramento", "Proposta Enviada", "Negociação",
+              "Follow-up · Sem resposta", "Follow-up · Reativação", "Fechamento", "Emissão", "Aprovado", "Perdido")
 # Pos-venda (remarcacao, check-in, assento, reembolso...) e do dono do negocio (GESTOR_POS_VENDA, primeiro nome):
 # o bloco 🛎️ e gerado aqui, em codigo, e nunca vira tarefa de atendente. O sinal vem das etiquetas do VollyChat.
 POS_VENDA_DONO = (config.gestor_pos_venda or "").strip()
@@ -98,7 +98,9 @@ def _ts(s):
     if not s:
         return None
     try:
-        d = dt.datetime.fromisoformat(str(s).replace("Z", "+00:00"))
+        # fracao de segundo com 1-5 digitos ("...:12.345+00:00"): o fromisoformat do Python < 3.11 so aceita 3 ou 6
+        d = dt.datetime.fromisoformat(re.sub(r"\.(\d{1,6})", lambda m: "." + m.group(1).ljust(6, "0"),
+                                             str(s).replace("Z", "+00:00"), 1))
     except ValueError:
         return None
     return d if d.tzinfo else d.replace(tzinfo=dt.timezone.utc)
@@ -323,7 +325,8 @@ def coletar_crm(agora, desde):
         criado = _ts(p.get("created_at"))
         if funil == "Funil Comercial" and criado and criado >= desde:
             mov["cards_novos"].append(resumo)
-        if col in FINAIS or (col == "perdido_recente" and (not entrou or (agora - entrou).days > 15)):
+        if col in FINAIS or titulos.get((p["funnel_id"], col)) in COLUNAS_ENCERRADAS or (
+                col == "perdido_recente" and (not entrou or (agora - entrou).days > 15)):
             continue
         motivo = motivos.get(q.get("lost_reason_id"))
         if perda_definitiva(motivo, q.get("lost_reason_note")):
@@ -534,9 +537,12 @@ SCHEMA = {
         "topo": {"type": "string"},
         "itens": {"type": "array", "items": {
             "type": "object", "additionalProperties": False,
-            "required": ["id", "assunto", "acao", "motivo", "secao", "chance_pct", "prioridade"],
+            "required": ["id", "assunto", "acao", "motivo", "secao", "chance_pct", "prioridade", "etapa_certa",
+                         "motivo_etapa"],
             "properties": {"id": {"type": "string"}, "assunto": {"type": "string"}, "acao": {"type": "string"},
                            "motivo": {"type": "string"}, "secao": {"type": "string", "enum": list(SECOES_IA)},
+                           "etapa_certa": {"type": "string", "enum": ["manter"] + list(ETAPAS_CRM)},
+                           "motivo_etapa": {"type": "string"},
                            "chance_pct": {"type": ["integer", "null"]}, "prioridade": {"type": "integer"}}}},
         "rodape": {"type": "string"},
         "aprendizados": {"type": "string"},
@@ -620,6 +626,7 @@ def itens_da_fila(cards, sem_card):
                           "dono": c.get("puxar_por") or c.get("responsavel"),
                           "puxar_de": c["responsavel"] if c.get("puxar_por") else None,
                           "cards": c.get("cards_do_cliente"), "dias": c.get("dias_na_coluna") or 0,
+                          "coluna": c["coluna"], "funil": c.get("funil"),
                           "motivo": "%s há %d dia%s" % (c["coluna"], c["dias_na_coluna"], "" if c["dias_na_coluna"] == 1 else "s")
                           if c.get("dias_na_coluna") is not None else c["coluna"]})
     for s in sem_card:
@@ -650,7 +657,9 @@ def aplicar_ia(itens, ia):
                                                              else "abrir a conversa e definir o próximo passo"),
                           motivo=_limpo(r.get("motivo"), 50) or it["motivo"],
                           chance=max(0, min(100, int(ch))) if isinstance(ch, (int, float)) and ch > 0 else None,
-                          prioridade=r["prioridade"] if isinstance(r.get("prioridade"), int) else -1))
+                          prioridade=r["prioridade"] if isinstance(r.get("prioridade"), int) else -1,
+                          etapa_certa=r.get("etapa_certa") if r.get("etapa_certa") in ETAPAS_CRM else None,
+                          motivo_etapa=_limpo(r.get("motivo_etapa"), 70)))
     return saida
 
 
@@ -664,12 +673,18 @@ def _item(n, it):
     return ["%d. %s" % (n, _cliente(it)), "   → " + _nome(it["acao"]) + (" (%s)" % it["motivo"] if it.get("motivo") else "")]
 
 
+def _titulo(t):
+    """'📋 Na fila' -> '📋 *Na fila*': emoji fora do negrito, igual aos titulos fixos."""
+    e, _, r = t.partition(" ")
+    return "%s *%s*" % (e, r) if r and not e[0].isalnum() else "*%s*" % t
+
+
 def _lista(titulo, lista, teto=10):
     """Uma linha so com os nomes, na ordem: '*Na fila* (7): Ana, Rui...'."""
     if not lista:
         return []
     ns = [_nome(x["cliente"]) + (" (%s)" % x["motivo"] if x["secao"] == "aguardar" else "") for x in lista]
-    return ["*%s* (%d): %s%s" % (titulo, len(ns), ", ".join(ns[:teto]), " e mais %d" % (len(ns) - teto) if len(ns) > teto else "")]
+    return ["%s (%d): %s%s" % (_titulo(titulo), len(ns), ", ".join(ns[:teto]), " e mais %d" % (len(ns) - teto) if len(ns) > teto else "")]
 
 
 def bloco_pessoa(cabecalho, itens, titulo, top):
@@ -682,17 +697,17 @@ def bloco_pessoa(cabecalho, itens, titulo, top):
                    key=lambda x: (VENDA.index(x["secao"]), -x["prioridade"], -(x["dias"] or 0)))
     linhas = [cabecalho]
     if venda:
-        linhas += ["", "*%s*" % titulo]
+        linhas += ["", _titulo(titulo)]
         for n, it in enumerate(venda[:top], 1):
             linhas += _item(n, it)
-    resto = _lista("Na fila", venda[top:]) + _lista("Só atualizar o CRM", por["demais"])
+    resto = _lista("📋 Na fila", venda[top:]) + _lista("🗂️ Só atualizar o CRM", por["demais"])
     for de in sorted({it["puxar_de"] for it in por["puxar"]}):
-        resto += _lista("Puxar do %s, se tiver folga" % de, [it for it in por["puxar"] if it["puxar_de"] == de])
-    resto += _lista("Não abordar antes da data", por["aguardar"])
+        resto += _lista("🤝 Puxar do %s, se tiver folga" % de, [it for it in por["puxar"] if it["puxar_de"] == de])
+    resto += _lista("📅 Não abordar antes da data", por["aguardar"])
     return "\n".join(linhas + ([""] + resto if resto else []))
 
 
-def montar_blocos(itens, atendentes, em_jogo, titulo="Prioridades, nesta ordem", top=TOP_MANHA):
+def montar_blocos(itens, atendentes, em_jogo, titulo="🎯 Prioridades, nesta ordem", top=TOP_MANHA):
     """Uma mensagem por atendente (quem tem mais, primeiro) e uma do 'Sem dono'. Cada cliente aparece uma vez."""
     por_dono = defaultdict(list)
     for it in itens:
@@ -711,7 +726,7 @@ def montar_blocos(itens, atendentes, em_jogo, titulo="Prioridades, nesta ordem",
         msgs.append(bloco_pessoa(cab, por_dono[p], titulo, top))
     if por_dono[None]:
         quem = " ".join(_marca(a) for a in time_)
-        msgs.append(bloco_pessoa("*Sem dono* · %squem assumir troca o responsável no CRM" % (quem + ", " if quem else ""),
+        msgs.append(bloco_pessoa("🙋 *Sem dono* · %squem assumir troca o responsável no CRM" % (quem + ", " if quem else ""),
                                  por_dono[None], titulo, TOP_SEM_DONO))
     return msgs
 
@@ -737,11 +752,11 @@ def linha_monitoramento(vencidos, noite=False):
     if not vencidos:
         return []
     if noite:
-        return ["", "*Monitoramento sem check* (%d): %s. Começar amanhã por eles." % (
+        return ["", "🔭 *Monitoramento sem check* (%d): %s. Começar amanhã por eles." % (
             len(vencidos), ", ".join(_nome(x["cliente"]) for x in vencidos))]
     nomes = ", ".join("%s (%s)" % (_nome(x["cliente"]), "há %d dias" % x["dias"] if x["avaliado"] else "nunca avaliado")
                       for x in vencidos)
-    return ["", "*Monitoramento · todo o time* (%d): avaliar hoje o voo e o preço de %s. "
+    return ["", "🔭 *Monitoramento · todo o time* (%d): avaliar hoje o voo e o preço de %s. "
                 "Ao avaliar, concluir a tarefa na Volly." % (len(vencidos), nomes)]
 
 
@@ -785,11 +800,11 @@ def abertura_manha(agora, frase, itens, agenda_luna, monitorar=()):
     linhas = ["☀️ *Bom dia, time* · %s" % _dia(agora)] + ([frase] if frase else [])
     if quentes:
         total = _reais(sum(float(x.get("valor") or 0) for x in quentes))
-        linhas += ["", "*Onde está a venda hoje* (%d quente%s%s):" % (len(quentes), "" if len(quentes) == 1 else "s",
+        linhas += ["", "💰 *Onde está a venda hoje* (%d quente%s%s):" % (len(quentes), "" if len(quentes) == 1 else "s",
                                                                    ", " + total if total else ""),
                    ", ".join("%s %d%% (%s)" % (_nome(x["cliente"]), x["chance"], x["dono"] or "sem dono") for x in quentes[:6])
                    + (" e mais %d" % (len(quentes) - 6) if len(quentes) > 6 else "")]
-    linhas += ["", "*Ordem para todos*: fechar > responder quem espera > follow-up > cotação nova > monitoramento"]
+    linhas += ["", "📌 *Ordem para todos*: fechar > responder quem espera > follow-up > cotação nova > monitoramento"]
     linhas += linha_monitoramento(monitorar)
     hoje = agora.astimezone(BRT).strftime("%d/%m")
     n = sum((x.get("proximo_contato") or "").startswith(hoje) for x in agenda_luna or [])
@@ -813,7 +828,7 @@ def bloco_pos_venda(cards, conversas, turno="manha"):
     pedidos = sorted(conversas, key=lambda c: (c.get("horas_esperando") is None, -(c.get("horas_esperando") or 0)))
     if not pedidos:
         return ""
-    linhas = ["*Pós-venda*" + (" · %s" % _marca(POS_VENDA_DONO) if POS_VENDA_DONO else "") + " · clientes pedindo"]
+    linhas = ["🛎️ *Pós-venda*" + (" · %s" % _marca(POS_VENDA_DONO) if POS_VENDA_DONO else "") + " · clientes pedindo"]
     for n, c in enumerate(pedidos[:PV_ITENS], 1):
         tipos = " + ".join(c["tipos"])
         acao = "ver o pedido, responder e pôr a etiqueta PV do tipo" if c["tipos"] == ["Sem etiqueta"] \
@@ -824,104 +839,31 @@ def bloco_pos_venda(cards, conversas, turno="manha"):
         linhas += ["%d. *%s* · %s · %s%s%s" % (n, c["contato"], c.get("card") or "sem card no pós-venda", tipos, esp, emb),
                    "   → " + _nome(acao)]
     if len(pedidos) > PV_ITENS:
-        linhas.append("*Na fila* (%d): %s" % (len(pedidos) - PV_ITENS, ", ".join(c["contato"] for c in pedidos[PV_ITENS:])))
+        linhas.append("📋 *Na fila* (%d): %s" % (len(pedidos) - PV_ITENS, ", ".join(c["contato"] for c in pedidos[PV_ITENS:])))
     return "\n".join(linhas)
 
 
 ESPERA_NOVA_H, ESPERA_H, TETO_H, ITENS_POR_PESSOA, QUENTE_PCT = 2, 3, 48, 5, 60
 
 
-def comparar_funis(crm, chat):
-    """O que o dono tem de mover para o CRM e o funil Vendas do chat mostrarem a mesma etapa.
-    crm: cards do Funil Comercial [{fone, cliente, coluna, dono}] (abertos e encerrados ha pouco);
-    chat: cards abertos do funil Vendas [{fone, cliente, etapa, dono}]. Devolve [{dono, cliente, acao}].
-    CRM encerrado (Aprovado/Perdido) manda; aberto x aberto vale a etapa mais avancada; empate vale o chat."""
-    por_fone = {}
-    for c in crm:  # cliente com mais de um card: o aberto ganha do encerrado
-        if c["fone"] and (c["fone"] not in por_fone or (c["coluna"] in ORDEM_FUNIL and por_fone[c["fone"]]["coluna"] not in ORDEM_FUNIL)):
-            por_fone[c["fone"]] = c
-    difs, com_card = [], set()
-    for d in chat:
-        etapa = d["etapa"]
-        if etapa not in ORDEM_FUNIL and etapa != "Não fechou":
-            continue  # etapas de pos-venda/upsell do chat nao tem par no Funil Comercial
-        com_card.add(d["fone"])
-        c = por_fone.get(d["fone"]) if d["fone"] else None
-        if c is None:
-            if ORDEM_FUNIL.get(etapa, 0) >= 1:
-                difs.append({"dono": d["dono"], "cliente": d["cliente"],
-                             "acao": "criar a cotação no CRM em %s (o chat já está em %s)" % (etapa, etapa)})
-            continue
-        col, dono = c["coluna"], c["dono"] or d["dono"]
-        if col == etapa or FINAL_CRM.get(col) == etapa:
-            continue
-        if col in FINAL_CRM:
-            acao = "no chat, mover para %s (no CRM já está %s)" % (FINAL_CRM[col], col)
-        elif col not in ORDEM_FUNIL:
-            continue
-        elif etapa == "Não fechou":
-            acao = "no CRM, marcar como Perdido com o motivo (o chat está em Não fechou)"
-        elif etapa == "Emissão" and ORDEM_FUNIL[col] < ORDEM_FUNIL["Fechamento"]:
-            # card do chat que ficou em Emissao de uma venda antiga, com cotacao nova aberta no CRM
-            acao = ("conferir: se já emitiu, no CRM mover de %s para Emissão; se é viagem nova, "
-                    "no chat marcar o card antigo como ganho e criar outro em %s" % (col, col))
-        elif ORDEM_FUNIL[etapa] >= ORDEM_FUNIL[col]:
-            acao = "no CRM, mover de %s para %s (o chat já está em %s)" % (col, etapa, etapa)
-        else:
-            acao = "no chat, mover para %s (o CRM já está em %s)" % (col, col)
-        difs.append({"dono": dono, "cliente": c["cliente"], "acao": acao})
-    for f, c in por_fone.items():
-        if c["coluna"] in ORDEM_FUNIL and f not in com_card:
-            difs.append({"dono": c["dono"], "cliente": c["cliente"], "acao": "criar o card no chat em %s" % c["coluna"]})
-    return difs
-
-
-def coletar_funis(agora, dias=30):
-    """Cards do Funil Comercial e do funil Vendas do chat, para `comparar_funis`. Encerrados so dos ultimos `dias`."""
-    v, vc = Volly(), VollyChat(config)
-    funis = {f["id"]: f["name"] for f in v.crm_funis()}
-    titulos = {(c["funnel_id"], c["column_key"]): c["title"] for c in v.crm_colunas()}
-    cot = {q["id"]: q for q in v.crm_cotacoes()}
-    fone_cli = {c["id"]: _fone(c.get("phone")) for c in v.clientes()}
-    crm = []
-    for p in v.crm_placements():
-        q = cot.get(p["quote_id"])
-        if not q or funis.get(p["funnel_id"]) != "Funil Comercial":
-            continue
-        coluna = titulos.get((p["funnel_id"], p["column_key"]), p["column_key"])
-        entrou = _ts(p.get("stage_entered_at")) or _ts(p.get("created_at"))
-        if coluna in FINAL_CRM and (not entrou or (agora - entrou).days > dias):
-            continue
-        crm.append({"fone": fone_cli.get(q.get("client_id")) or "", "cliente": _completo(q.get("client_name")),
-                    "coluna": coluna, "dono": _responsavel(q.get("responsible_name"))})
-    pipe = [x["id"] for x in vc._tab("pipelines", "id,name") if x["name"] == PIPELINE_VENDAS]
-    etapas = {s["id"]: s["name"] for s in vc._tab("pipeline_stages", "id,name", {"pipeline_id": "in.(%s)" % ",".join(pipe)})}
-    deals = vc._tab("deals", "contact_id,stage_id,owner_user_id,title",
-                    {"pipeline_id": "in.(%s)" % ",".join(pipe), "status": "eq.open"}) if pipe else []
-    ids = sorted({d["contact_id"] for d in deals if d.get("contact_id")})
-    contatos = {}
-    for i in range(0, len(ids), 100):
-        for c in vc._tab("contacts", "id,phone,name,custom_name", {"id": "in.(%s)" % ",".join(ids[i:i + 100])}):
-            contatos[c["id"]] = c
-    nomes = _nomes_membros(vc)
-    chat = []
-    for d in deals:
-        c = contatos.get(d.get("contact_id"), {})
-        chat.append({"fone": _fone(c.get("phone")), "etapa": etapas.get(d["stage_id"], "?"),
-                     "cliente": _completo(c.get("custom_name") or c.get("name") or d.get("title")),
-                     "dono": _responsavel(nomes.get(d.get("owner_user_id")))})
-    return crm, chat
+def divergencias_funil(itens):
+    """Card do Funil Comercial cuja coluna no CRM nao bate com a etapa que a conversa mostra (`etapa_certa`, lida
+    pela IA). O card do CRM e quem acompanha o cliente; o VollyChat nao entra. Devolve [{dono, cliente, acao}]."""
+    return [{"dono": it["dono"], "cliente": it["cliente"],
+             "acao": "mover de %s para %s (%s)" % (it["coluna"], it["etapa_certa"], it.get("motivo_etapa") or it["motivo"])}
+            for it in itens if it["tipo"] == "card" and it.get("funil") == "Funil Comercial"
+            and it.get("etapa_certa") and it["etapa_certa"] != it["coluna"]]
 
 
 def anexar_funil(blocos, difs):
-    """Poe 'Funil: deixar CRM e chat iguais' no fim da mensagem de cada dono (ou numa mensagem so dele)."""
+    """Poe 'Funil: card do CRM x conversa' no fim da mensagem de cada dono (ou numa mensagem so dele)."""
     por = defaultdict(list)
     for d in difs:
         por[d["dono"]].append(d)
     for dono, ds in por.items():
-        linhas = ["*Funil: deixar CRM e chat iguais* (%d)" % len(ds)] + \
+        linhas = ["🧭 *Funil: card do CRM x conversa* (%d)" % len(ds)] + \
                  ["• *%s*: %s" % (_nome(d["cliente"]), d["acao"]) for d in sorted(ds, key=lambda d: d["cliente"])]
-        cab = _marca(dono) if dono else "*Sem dono*"
+        cab = _marca(dono) if dono else "🙋 *Sem dono*"
         i = next((k for k, b in enumerate(blocos) if b.startswith(cab)), None)
         if i is None:
             blocos.append("\n".join([cab + " · funil", ""] + linhas))
@@ -1018,9 +960,9 @@ def checagem(cards, esperando, conversas_pv=(), turno="meio", quentes=(), agora=
     abertura = ["%s *Checagem %s*%s" % ("⏳" if tarde else "⏰", "17h" if tarde else "13h", " · " + _dia(agora) if agora else "")]
     placar = _placar(mov, cards, desde_h)
     if placar:
-        abertura.append("*Desde o bom dia*: " + placar)
+        abertura.append("📊 *Desde o bom dia*: " + placar)
     if resumo:
-        abertura.append("*Pendências agora*: " + " · ".join(resumo))
+        abertura.append("⏳ *Pendências agora*: " + " · ".join(resumo))
     abertura += linha_monitoramento(monitorar)
     abertura += ["", "Última janela do dia: zere quem espera e dê o último toque nos quentes antes de encerrar." if tarde
                  else "Responda do mais antigo para o mais novo: cliente esperando é venda esfriando."]
@@ -1043,32 +985,32 @@ def checagem(cards, esperando, conversas_pv=(), turno="meio", quentes=(), agora=
                 nomes.add(it[1].lower())
                 unicos.append(it)
         quem = " ".join(_marca(a) for a in time_)
-        cab = _marca(pessoa) if pessoa else "*Sem dono* · %squem assumir responde" % (quem + ", " if quem else "")
+        cab = _marca(pessoa) if pessoa else "🙋 *Sem dono* · %squem assumir responde" % (quem + ", " if quem else "")
         n_p = len(unicos) + len(hot[pessoa])
         cab = " · ".join(x for x in (cab, "%d pendência%s" % (n_p, "" if n_p == 1 else "s") if n_p else "tudo em dia",
                                      "%s em jogo" % _reais(em_jogo.get(pessoa)) if pessoa and _reais(em_jogo.get(pessoa)) else "") if x)
         linhas = [cab]
         acao = "Assumir e responder" if pessoa is None else "Responder agora"
         if unicos:
-            linhas += ["", "*Responder agora*"]
+            linhas += ["", "🔴 *Responder agora*"]
         for n, (h, cli, assunto, tipo, valor) in enumerate(unicos[:ITENS_POR_PESSOA], 1):
             linhas += ["%d. %s" % (n, " · ".join(x for x in ("*%s*" % cli, assunto, _reais(valor)) if x)),
                        "   → %s (%s há %dh)" % (acao, tipo, h)]
         if len(unicos) > ITENS_POR_PESSOA:
-            linhas.append("*Na fila* (%d): %s" % (len(unicos) - ITENS_POR_PESSOA, ", ".join(x[1] for x in unicos[ITENS_POR_PESSOA:])))
+            linhas.append("📋 *Na fila* (%d): %s" % (len(unicos) - ITENS_POR_PESSOA, ", ".join(x[1] for x in unicos[ITENS_POR_PESSOA:])))
         if hot[pessoa]:
             qs = sorted(hot[pessoa], key=lambda q: (-q["chance"] * float(q.get("valor") or 0), -q["chance"]))
-            linhas += ["", "*Quentes da manhã sem avanço*" + (" · último toque hoje" if tarde else "")]
+            linhas += ["", "🔥 *Quentes da manhã sem avanço*" + (" · último toque hoje" if tarde else "")]
             for n, q in enumerate(qs[:TOP_CHECAGEM], 1):
                 linhas += ["%d. %s" % (n, " · ".join(x for x in ("*%s*" % _nome(q["cliente"]), q.get("titulo"), _reais(q.get("valor")),
                                                                   "%d%%" % q["chance"]) if x)),
                            "   → " + (_nome(q["acao"]) + (" (%s)" % q["motivo"] if q.get("motivo") else "") if q.get("acao")
                                       else "Fechar ou marcar o próximo passo com data" if tarde else "Confirmar o próximo passo ainda hoje")]
             if len(qs) > TOP_CHECAGEM:
-                linhas.append("*Também quentes* (%d): %s" % (len(qs) - TOP_CHECAGEM, ", ".join(
+                linhas.append("🔥 *Também quentes* (%d): %s" % (len(qs) - TOP_CHECAGEM, ", ".join(
                     "%s %d%%" % (_nome(q["cliente"]), q["chance"]) for q in qs[TOP_CHECAGEM:])))
         if pessoa and andou[pessoa]:
-            linhas += ["", "*Andou desde o bom dia*: " + ", ".join(andou[pessoa][:8])
+            linhas += ["", "✅ *Andou desde o bom dia*: " + ", ".join(andou[pessoa][:8])
                        + (" e mais %d" % (len(andou[pessoa]) - 8) if len(andou[pessoa]) > 8 else "")]
         msgs.append("\n".join(linhas))
     pv_msg = bloco_pos_venda([], pv)
@@ -1274,9 +1216,9 @@ def main():
             abertura += "\n".join(linha_monitoramento(monitoramento_vencido(cards, avaliacoes_monitoramento(), agora), noite=True))
         except Exception as e:
             print("aviso: monitoramento nao sincronizado (%s)" % str(e)[:200])
-        blocos = montar_blocos(itens, ATENDENTES, dados["em_jogo_por_pessoa"], "Amanhã começa por", TOP_NOITE)
+        blocos = montar_blocos(itens, ATENDENTES, dados["em_jogo_por_pessoa"], "🎯 Amanhã começa por", TOP_NOITE)
         try:  # revisao de etapas so na noite; falha aqui nao derruba o fechamento do dia
-            difs = comparar_funis(*coletar_funis(agora))
+            difs = divergencias_funil(itens)
             numeros["funil_divergencias"] = len(difs)
             blocos = anexar_funil(blocos, difs)
         except Exception as e:
