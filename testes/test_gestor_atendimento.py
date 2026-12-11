@@ -81,6 +81,12 @@ assert cs[1]["puxar_por"] == cs[2]["puxar_por"] == "B" and cs[1]["responsavel"] 
 assert "puxar_por" not in cs[0] and "puxar_por" not in cs["p"] and "puxar_por" not in cs["d"]  # os de 9 e 5 dias saem; proposta e dono ficam
 assert g.equilibrar(cs, []) == [] and g.equilibrar(cs, ["A"]) == []
 
+# responsavel do CRM com outra grafia ("yasmim ..." x "Yasmin") nao vira "Sem dono"; ex-equipe e o dono, sim
+g.ATENDENTES, g.EX_EQUIPE = ["Bruno", "Yasmin"], {"caio"}
+assert g._responsavel("yasmim fulana de tal") == g._responsavel("YASMIN") == "Yasmin"
+assert g._responsavel("Bruno da Cunha Moura") == "Bruno"
+assert g._responsavel("Caio Fernando") is None and g._responsavel("Lucas Fellype") is None and g._responsavel(None) is None
+
 # checagem 13h/17h: so passa do limite, por dono, sem card vira quem falou por ultimo; vazio = None
 g.ATENDENTES = ["Ana", "Carla"]
 cs = {"1": {"id": "c1", "cliente": "Zé", "coluna": "Aguardando Atendimento", "horas_na_coluna": 5, "titulo": "NAT > SP", "responsavel": "Ana"},
