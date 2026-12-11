@@ -53,6 +53,7 @@ def melhores(disponibilidades, pax=1, max_paradas=1, max_duracao_min=None):
             if atual is None or (t["MileageCost"], taxas) < (atual["milhas"], atual["taxas"]):
                 saida[prog] = {"programa": prog, "milhas": int(t["MileageCost"]), "taxas": round(taxas, 2),
                                "data": (t.get("DepartsAt") or d.get("Date") or "")[:10],
+                               "origem": t.get("OriginAirport") or (d.get("Route") or {}).get("OriginAirport"),
                                "voo": t.get("FlightNumbers"), "paradas": t.get("Stops") or 0,
                                "duracao_min": t.get("TotalDuration")}
     return saida

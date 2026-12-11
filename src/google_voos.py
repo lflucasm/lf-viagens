@@ -59,9 +59,11 @@ def ler_rotulo(t):
     dur = re.search(r"Duração total: (?:(\d+) ?h)? ?(?:(\d+) min)?", t)
     conexoes = [(_minutos(h, m), cidade.strip()) for h, m, cidade in  # cidade: "..., emSão Paulo."
                 re.findall(r"Parada \(\d+ de \d+\) de (?:(\d+) ?h)? ?(?:(\d+) min)? no aeroporto .+?, em ?([^.]+)\.", t)]
+    origem = re.search(r"Sai do aeroporto (.+?) às", t)  # com 2+ aeroportos de saida na busca, diz de qual
     if not preco:
         return None
     return {"valor": float(preco[1]), "cia": cia[1] if cia else None, "paradas": paradas,
+            "origem": origem[1].strip() if origem else None,
             "saida": horas[0] if horas else None, "chegada": horas[1] if len(horas) > 1 else None,
             "duracao_min": _minutos(*dur.groups()) if dur else None,
             "maior_conexao_min": max((c[0] for c in conexoes), default=0),

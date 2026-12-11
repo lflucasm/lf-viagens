@@ -60,6 +60,7 @@ jobs:
           GESTOR_APELIDOS: ${{ secrets.GESTOR_APELIDOS }}
           GESTOR_EX_EQUIPE: ${{ secrets.GESTOR_EX_EQUIPE }}
           GESTOR_WHATSAPP: ${{ secrets.GESTOR_WHATSAPP }}
+          GESTOR_ATENDENTES: ${{ secrets.GESTOR_ATENDENTES }}
           SEATS_AERO_API_KEY: ${{ secrets.SEATS_AERO_API_KEY }}  # vazio = so tarifa pagante
           OPENWA_URL: ${{ secrets.OPENWA_URL }}
           OPENWA_SESSION_ID: ${{ secrets.OPENWA_SESSION_ID }}

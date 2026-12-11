@@ -1,4 +1,4 @@
-"""Monitor de preco dos cards em Monitoramento (milhas + tarifa pagante). Roda sozinho na nuvem a cada 2h.
+"""Monitor de preco dos cards em Monitoramento (milhas + tarifa pagante). Roda sozinho na nuvem de hora em hora.
 
 Divisao de trabalho (a IA interpreta, o codigo busca, compara e decide o alerta):
   1. contexto    -> por card: o que foi cotado (trechos, valor, passageiros) e a conversa do VollyChat desde a
@@ -24,6 +24,7 @@ import datetime as dt
 import hashlib
 import json
 import os
+import re
 import sys
 import urllib.request
 
@@ -101,7 +102,8 @@ def contexto(agora=None):
         cid = q["id"][:8]
         fichas.append({
             "card": cid, "cliente": ga._completo(q.get("client_name")), "titulo": q.get("title"),
-            "responsavel": ga._primeiro(q.get("responsible_name")) if q.get("responsible_name") else None,
+            # dono do card so se for atendente; card do Lucas (ou sem dono) fica com o time todo (GESTOR_ATENDENTES)
+            "responsavel": ga._responsavel(q.get("responsible_name")) if q.get("responsible_name") else None,
             "dias_em_monitoramento": (agora - entrou).days if entrou else None,
             "passageiros": pax, "valor_enviado_total": valor,
             "valor_enviado_por_pax": round(valor / pax, 2) if valor else None,
@@ -134,6 +136,8 @@ Regras:
 - `monitorar`: false se nao faz sentido buscar (ja comprou, desistiu, falta destino/data). Explique em `aviso`.
 - `aviso`: so algo que o time precisa AGIR (ex.: card sem cotacao, cliente ja comprou, datas da conversa nao batem
   com as cotadas). Preferencias e receios do cliente vao no `resumo`, nao aqui. Vazio se nada.
+- `orcamento_por_pessoa`: teto que o cliente disse, POR PESSOA (ex.: "ate 5 mil para os dois" = 2500). 0 se nao
+  disse.
 - `resumo`: 1 frase para o time: o que ele quer, orcamento e objecao (ex.: "quer ir em marco, acha caro, alvo 5 mil")."""
 
 SCHEMA = {
@@ -205,6 +209,7 @@ def buscar_pagante(gv, p):
     conex = ("direto" if not melhor["paradas"] else "%d parada%s %s" % (
         melhor["paradas"], "s" if melhor["paradas"] > 1 else "", "/".join(melhor["conexoes"])))
     return {"valor": melhor["valor"], "cia": melhor["cia"], "data": melhor["data"], "volta": melhor["volta"],
+            "origem": melhor.get("origem"),
             "voo": "%s saída %s, %s" % (melhor["cia"], melhor["saida"], conex)}
 
 
@@ -226,7 +231,7 @@ def buscar_milhas(p, chave):
         v = (volta or {}).get(prog)
         opcoes.append({"programa": prog, "milhas": t["milhas"] + (v["milhas"] if v else 0),
                        "taxas": round(t["taxas"] + (v["taxas"] if v else 0), 2),
-                       "data": t["data"], "voo": " / ".join(x["voo"] for x in (t, v) if x and x.get("voo"))})
+                       "data": t["data"], "origem": t.get("origem"), "voo": " / ".join(x["voo"] for x in (t, v) if x and x.get("voo"))})
     return min(opcoes, key=lambda o: o["milhas"]) if opcoes else None
 
 
@@ -273,42 +278,66 @@ def avaliar(achado, ficha, anterior):
     tipo = _relevante(_variacao(base, pag))
     if tipo:
         pct, _ = _variacao(base, pag)
-        frases.append("💵 Pagante %s: %s por pessoa (%+.0f%% vs %s, %s)" % (
-            "caiu" if tipo == "queda" else "subiu", _rs(pag), pct, contra, _rs(base)))
+        frases.append("%s *Pagante %s:* %s por pessoa (%+.0f%% vs %s, %s)" % (
+            "📉" if tipo == "queda" else "📈", "caiu" if tipo == "queda" else "subiu", _rs(pag), pct, contra, _rs(base)))
     if pag and enviado and pag_ant and pag < enviado <= pag_ant:
-        frases.append("🎯 Pagante cruzou para baixo do que enviamos (%s)" % _rs(enviado))
+        frases.append("🎯 *Abaixo do que enviamos:* o pagante cruzou os %s por pessoa" % _rs(enviado))
+    if no_orcamento(achado) and not (anterior or {}).get("no_orcamento"):  # avisa quando entra no orcamento
+        frases.append("🔥 *Entrou no orçamento do cliente*")
     mi = (achado.get("milhas") or {}).get("milhas")
     mi_ant = ((anterior or {}).get("milhas") or {}).get("milhas")
     tipo = _relevante(_variacao(mi_ant, mi))
     if tipo:
         pct, _ = _variacao(mi_ant, mi)
-        frases.append("✈️ Milhas (%s) %s %+.0f%%: %s → %s por pessoa" % (
-            achado["milhas"].get("programa"), "caíram" if tipo == "queda" else "subiram", pct, _mil(mi_ant), _mil(mi)))
-    if achado.get("aviso") and achado["aviso"] != (anterior or {}).get("aviso"):  # aviso igual nao repete a cada 2h
-        frases.append("⚠️ %s" % achado["aviso"])
+        frases.append("%s *Milhas %s:* %s → %s por pessoa (%s, %+.0f%%)" % (
+            "📉" if tipo == "queda" else "📈", "caíram" if tipo == "queda" else "subiram", _mil(mi_ant), _mil(mi),
+            achado["milhas"].get("programa"), pct))
+    if achado.get("aviso") and achado["aviso"] != (anterior or {}).get("aviso"):  # aviso igual nao repete toda hora
+        frases.append("⚠️ *Atenção:* %s" % achado["aviso"])
     return frases
 
 
-def mensagem(alertas):
-    linhas = ["🔭 *Monitoramento de preços*"]
+def no_orcamento(achado):
+    """Pagante de hoje cabe no teto por pessoa que o cliente disse."""
+    pag, orc = (achado.get("pagante") or {}).get("valor"), achado.get("orcamento")
+    return bool(pag and orc and pag <= orc)
+
+
+def _aeroporto(nome):
+    """'Aeroporto Internacional de São Paulo/Guarulhos' -> 'São Paulo/Guarulhos'; IATA do seats.aero fica igual."""
+    return re.sub(r"^(Aeroporto( Internacional)?( de| do| da)? )|( International)? Airport$", "", nome or "").strip()
+
+
+def mensagem(alertas, atendentes=()):
+    """Um bloco por cliente, topicos com emoji + negrito (WhatsApp: *negrito*)."""
+    linhas = ["🔭 *MONITORAMENTO DE PREÇOS*"]
     for a in alertas:
-        f = a["ficha"]
-        linhas += ["", "*%s* · %s%s" % (f["cliente"], f.get("titulo") or "", " (@%s)" % f["responsavel"] if f.get("responsavel") else ""),
-                   "Busca: %s" % a["achado"].get("busca", "?")]
-        linhas += a["frases"]
-        pg = a["achado"].get("pagante")
+        f, ach = a["ficha"], a["achado"]
+        pax = ach.get("passageiros") or f.get("passageiros") or 1
+        quem = [f["responsavel"]] if f.get("responsavel") else list(atendentes)
+        linhas += ["", "━━━━━━━━━━━━", "👤 *%s*%s" % (f["cliente"], " · %s" % f["titulo"] if f.get("titulo") else "")]
+        if quem:
+            linhas.append("🙋 *Quem verifica:* %s" % " ".join("@" + q for q in quem))
+        pg = ach.get("pagante")
+        if no_orcamento(ach):
+            linhas += ["", "🔥 *ATENÇÃO MÁXIMA: OPORTUNIDADE REAL DE VENDA*",
+                       "Cabe no orçamento: %s × %d = *%s* (cliente pediu até %s)" % (
+                           _rs(pg["valor"]), pax, _rs(pg["valor"] * pax), _rs(ach["orcamento"] * pax))]
+        linhas += ["", "🔎 *Busca:* %s" % ach.get("busca", "?")]
+        linhas += [x for x in a["frases"] if not x.startswith("🔥")]
         if pg:
-            linhas.append("💵 Hoje pagante: %s por pessoa%s · %s" % (
-                _rs(pg["valor"]), " ida e volta" if pg.get("volta") else "", pg.get("voo") or ""))
-        m = a["achado"].get("milhas")
+            linhas.append("💵 *Pagante hoje:* %s por pessoa%s%s%s · %s" % (
+                _rs(pg["valor"]), " ida e volta" if pg.get("volta") else "",
+                " (total %s para %d)" % (_rs(pg["valor"] * pax), pax) if pax > 1 else "",
+                " · saindo de *%s*" % _aeroporto(pg["origem"]) if pg.get("origem") else "", pg.get("voo") or ""))
+        m = ach.get("milhas")
         if m and m.get("milhas"):
-            linhas.append("✈️ Hoje em milhas: %s %s + %s taxas por pessoa%s" % (
-                _mil(m["milhas"]), m.get("programa"), _rs(m.get("taxas") or 0), " (%s)" % m["voo"] if m.get("voo") else ""))
-        if a["achado"].get("leitura"):
-            linhas.append("🧠 %s" % a["achado"]["leitura"])
+            linhas.append("✈️ *Milhas hoje:* %s %s + %s taxas por pessoa%s%s" % (
+                _mil(m["milhas"]), m.get("programa"), _rs(m.get("taxas") or 0),
+                " · saindo de *%s*" % m["origem"] if m.get("origem") else "", " (%s)" % m["voo"] if m.get("voo") else ""))
+        if ach.get("leitura"):
+            linhas.append("🧠 *Contexto:* %s" % ach["leitura"])
     return "\n".join(linhas)
-
-
 
 
 def rodar(plano=False, agora=None):
@@ -329,13 +358,19 @@ def rodar(plano=False, agora=None):
             cid = f["card"]
             e = estado.setdefault(cid, {"historico": []})
             assinatura = _assinatura(f)
-            if e.get("assinatura") != assinatura or not e.get("pedido"):
-                e["pedido"], e["assinatura"] = interpretar(f, agora.date().isoformat()), assinatura
+            versao = hashlib.sha1(PROMPT.encode()).hexdigest()[:8]  # regra nova no prompt = reinterpreta
+            if e.get("assinatura") != assinatura or e.get("prompt", versao) != versao or not e.get("pedido"):
+                novo = interpretar(f, agora.date().isoformat())
+                if e.get("assinatura") == assinatura and (e.get("pedido") or {}).get("aviso") and novo["aviso"]:
+                    novo["aviso"] = e["pedido"]["aviso"]  # so a regra mudou: o aviso de antes nao volta ao grupo
+                e["pedido"], e["assinatura"] = novo, assinatura
+            e["prompt"] = versao
             p = e["pedido"]
             if p.get("valor_cotado_por_pessoa"):
                 f["valor_enviado_por_pax"] = p["valor_cotado_por_pessoa"]
             achado = {"card": cid, "busca": _descrever(p), "comparavel": p["comparavel"],
-                      "leitura": p["resumo"], "aviso": p["aviso"] or None, "pagante": None, "milhas": None}
+                      "leitura": p["resumo"], "aviso": p["aviso"] or None, "pagante": None, "milhas": None,
+                      "orcamento": p.get("orcamento_por_pessoa") or None, "passageiros": p["passageiros"]}
             if p["monitorar"]:
                 try:
                     achado["pagante"] = buscar_pagante(gv, p)
@@ -351,7 +386,8 @@ def rodar(plano=False, agora=None):
             if frases:
                 alertas.append({"ficha": f, "achado": achado, "frases": frases})
             hist.append({"quando": agora.isoformat(timespec="minutes"), "busca": achado["busca"],
-                         "milhas": achado["milhas"], "pagante": achado["pagante"], "aviso": achado["aviso"]})
+                         "milhas": achado["milhas"], "pagante": achado["pagante"], "aviso": achado["aviso"],
+                         "no_orcamento": no_orcamento(achado)})
             del hist[:-HISTORICO]
             mexidos.append(cid)
     # so numeros passam no log do repo publico (sitecustomize): cards checados, com pagante, com milhas
@@ -360,7 +396,7 @@ def rodar(plano=False, agora=None):
         print(n)
     if not chave:
         print("aviso: sem SEATS_AERO_API_KEY - rodada so com tarifa pagante")
-    texto = mensagem(alertas) if alertas else None
+    texto = mensagem(alertas, ga.ATENDENTES) if alertas else None
     if plano:
         print(texto or "Nada relevante mudou (%d cards checados)." % len(fichas))
         return texto
