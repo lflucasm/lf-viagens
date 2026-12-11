@@ -1,4 +1,4 @@
-"""Monitor de preco dos cards em Monitoramento (milhas + tarifa pagante). Roda sozinho na nuvem de hora em hora.
+"""Monitor de preco dos cards em Monitoramento (milhas + tarifa pagante). Roda sozinho na nuvem a cada 30 min, em silencio.
 
 Divisao de trabalho (a IA interpreta, o codigo busca, compara e decide o alerta):
   1. contexto    -> por card: o que foi cotado (trechos, valor, passageiros) e a conversa do VollyChat desde a
@@ -8,8 +8,11 @@ Divisao de trabalho (a IA interpreta, o codigo busca, compara e decide o alerta)
                     total de 2+ pessoas), limite de paradas/conexao (nada de conexao absurda que o cliente nao
                     aceitaria), orcamento, objecao. So chama a IA de novo quando a conversa ou a cotacao mudam.
   3. buscas      -> tarifa pagante no Google Voos (google_voos.py) e milhas no seats.aero (seats_aero.py).
-  4. avaliar     -> compara com a checagem anterior e com o valor enviado; so alerta mudanca relevante.
-  5. entrega     -> grupo do time no WhatsApp (OpenWA), ou Telegram se o OpenWA falhar (mesmo canal do Gestor).
+  4. avaliar     -> durante o dia SO manda alerta em 2 casos: queda brusca em relacao ao que cotamos, ou
+                    entrou no orcamento do cliente. O resto fica quieto.
+  5. resumos     -> abertura (1a rodada do dia) e fechamento (ultima), detalhados: todos os cards, variacao
+                    vs cotado e vs ontem, avisos de CRM, menor/maior preco do dia.
+  6. entrega     -> grupo do time no WhatsApp (OpenWA), ou Telegram se o OpenWA falhar (mesmo canal do Gestor).
 
 Estado (historico de precos + pedido interpretado) na tabela monitor_precos do Supabase do painel.
 
@@ -44,9 +47,13 @@ MSGS = 200  # a conversa DESTA demanda inteira, nao so o fim: e la que o cliente
 # Conversa so a partir da vespera do dia em que o card foi criado: cliente recorrente tem historico de outras
 # compras que so confunde a IA e gasta token. A vespera cobre o pedido que chega antes de o card ser aberto.
 VESPERA = dt.timedelta(days=1)
-# Mudanca relevante (decisao de codigo, nao da IA): queda >= 5% ou >= R$ 150 por pessoa; alta >= 10%.
-QUEDA_PCT, QUEDA_RS, ALTA_PCT = 5.0, 150.0, 10.0
-HISTORICO = 20  # observacoes guardadas por card
+# Alerta durante o dia (decisao de codigo, nao da IA): queda brusca = >= 10% ou >= R$ 250 por pessoa abaixo do
+# cotado. Ja avisado, so avisa de novo se cair mais 5% abaixo do ultimo aviso.
+QUEDA_PCT, QUEDA_RS, REPETE_PCT = 10.0, 250.0, 5.0
+HISTORICO = 48  # observacoes guardadas por card (24h de checagens de 30 min)
+DIAS_GUARDADOS = 4  # resumo por dia (primeiro/menor/maior/ultimo preco) para o "vs ontem"
+ABERTURA_ATE_H = 13  # a abertura so sai de manha; fechamento a partir de 21h25 (a ultima rodada e 21h30)
+FECHAMENTO_A_PARTIR = dt.time(21, 25)
 MAX_DATAS_GOOGLE = 3
 
 
@@ -209,20 +216,24 @@ def _cabe(v, p):
 
 
 def buscar_pagante(gv, p):
-    melhor = None
+    """-> (voo mais barato que o cliente aceita ou None, o Google respondeu?). Google sem resposta (bloqueio,
+    lentidao) nao e o mesmo que "nao ha voo": o resumo diz qual dos dois."""
+    melhor, respondeu = None, False
     for d in p["datas_google"][:MAX_DATAS_GOOGLE]:
         if not d.get("ida") or d["ida"] < dt.date.today().isoformat():
             continue
-        for v in gv.buscar(p["origens"], p["destinos"], d["ida"], d.get("volta") or None):
+        voos = gv.buscar(p["origens"], p["destinos"], d["ida"], d.get("volta") or None)
+        respondeu = respondeu or bool(voos)
+        for v in voos:
             if _cabe(v, p) and (melhor is None or v["valor"] < melhor["valor"]):
                 melhor = dict(v, data=d["ida"], volta=d.get("volta") or None)
     if not melhor:
-        return None
+        return None, respondeu
     conex = ("direto" if not melhor["paradas"] else "%d parada%s %s" % (
         melhor["paradas"], "s" if melhor["paradas"] > 1 else "", "/".join(melhor["conexoes"])))
     return {"valor": melhor["valor"], "cia": melhor["cia"], "data": melhor["data"], "volta": melhor["volta"],
             "origem": melhor.get("origem"),
-            "voo": "%s saída %s, %s" % (melhor["cia"], melhor["saida"], conex)}
+            "voo": "%s saída %s, %s" % (melhor["cia"], melhor["saida"], conex)}, True
 
 
 def buscar_milhas(p, chave):
@@ -263,49 +274,57 @@ def _variacao(antes, agora_):
     return round((agora_ - antes) / antes * 100, 1), round(agora_ - antes, 2)
 
 
-def _relevante(var):
-    if not var:
-        return None
-    pct, rs = var
-    if pct <= -QUEDA_PCT or rs <= -QUEDA_RS:
-        return "queda"
-    if pct >= ALTA_PCT:
-        return "alta"
-    return None
-
-
 def _mil(n):
     return "{:,}".format(n).replace(",", ".")
 
 
-def avaliar(achado, ficha, anterior):
-    """-> lista de frases de alerta (vazia = nada relevante). So codigo: a IA nao decide o que e relevante.
-    Pagante: compara com a checagem anterior; na 1a checagem, com o valor enviado ao cliente - mas so se a IA
-    marcou a busca como `comparavel` (mesmo trecho, datas e passageiros do que foi cotado)."""
-    frases = []
+def _brusca(base, valor, rs=QUEDA_RS):
+    """Queda brusca de `base` para `valor`: >= QUEDA_PCT, ou >= `rs` em reais (milhas: so o percentual, rs=None)."""
+    var = _variacao(base, valor)
+    return bool(var and (var[0] <= -QUEDA_PCT or (rs and var[1] <= -rs)))
+
+
+def _avisar(al, chave, valor, brusca):
+    """Vale avisar? Queda brusca e (1a vez ou >= 5% abaixo do ultimo aviso). Saiu da queda = zera, para avisar
+    de novo se ela voltar."""
+    if not brusca:
+        al.pop(chave, None)
+        return False
+    if chave in al and valor > al[chave] * (1 - REPETE_PCT / 100):
+        return False
+    al[chave] = valor
+    return True
+
+
+def avaliar(achado, ficha, e):
+    """-> frases de ALERTA durante o dia (vazia = silencio). So codigo: a IA nao decide o que e relevante.
+    So 2 motivos: pagante muito abaixo do que cotamos (so se a IA marcou `comparavel`: mesmo trecho, datas e
+    passageiros), ou pagante dentro do orcamento do cliente (avisa ao entrar). Milhas: queda brusca contra a
+    checagem mais antiga guardada (shortcut: nao temos milhas cotadas; ~24h de historico). Altas, quedas
+    pequenas e avisos de CRM ficam so nos resumos. Atualiza e["alertado"] (anti-repeticao)."""
+    frases, al = [], e.setdefault("alertado", {})
+    hist = e.get("historico") or []
+    anterior = hist[-1] if hist else {}
     pag = (achado.get("pagante") or {}).get("valor")
-    pag_ant = ((anterior or {}).get("pagante") or {}).get("valor")
-    enviado = (ficha or {}).get("valor_enviado_por_pax") if achado.get("comparavel") else None
-    base, contra = (pag_ant, "última checagem") if pag_ant else (enviado, "o que enviamos")
-    tipo = _relevante(_variacao(base, pag))
-    if tipo:
-        pct, _ = _variacao(base, pag)
-        frases.append("%s *Pagante %s:* %s por pessoa (%+.0f%% vs %s, %s)" % (
-            "📉" if tipo == "queda" else "📈", "caiu" if tipo == "queda" else "subiu", _rs(pag), pct, contra, _rs(base)))
-    if pag and enviado and pag_ant and pag < enviado <= pag_ant:
-        frases.append("🎯 *Abaixo do que enviamos:* o pagante cruzou os %s por pessoa" % _rs(enviado))
-    if no_orcamento(achado) and not (anterior or {}).get("no_orcamento"):  # avisa quando entra no orcamento
+    enviado = ficha.get("valor_enviado_por_pax") if achado.get("comparavel") else None
+    # Google/seats.aero falham de vez em quando: sem preco nesta rodada nao mexe no anti-repeticao
+    if pag and _avisar(al, "pagante", pag, _brusca(enviado, pag)):
+        frases.append("📉 *Queda brusca no pagante:* %s por pessoa (%+.0f%% vs o que enviamos, %s)" % (
+            _rs(pag), _variacao(enviado, pag)[0], _rs(enviado)))
+    if "orcamento" not in al and anterior.get("no_orcamento"):
+        al["orcamento"] = True  # estado de antes desta regra: ja estava dentro, nao avisa de novo
+    if no_orcamento(achado) and not al.get("orcamento"):
+        al["orcamento"] = True
         frases.append("🔥 *Entrou no orçamento do cliente*")
+    elif pag and not no_orcamento(achado):
+        al.pop("orcamento", None)
     mi = (achado.get("milhas") or {}).get("milhas")
-    mi_ant = ((anterior or {}).get("milhas") or {}).get("milhas")
-    tipo = _relevante(_variacao(mi_ant, mi))
-    if tipo:
-        pct, _ = _variacao(mi_ant, mi)
-        frases.append("%s *Milhas %s:* %s → %s por pessoa (%s, %+.0f%%)" % (
-            "📉" if tipo == "queda" else "📈", "caíram" if tipo == "queda" else "subiram", _mil(mi_ant), _mil(mi),
-            achado["milhas"].get("programa"), pct))
-    if achado.get("aviso") and achado["aviso"] != (anterior or {}).get("aviso"):  # aviso igual nao repete toda hora
-        frases.append("⚠️ *Atenção:* %s" % achado["aviso"])
+    antigo = next((h for h in hist if (h.get("milhas") or {}).get("milhas")), None)
+    mi_base = antigo["milhas"]["milhas"] if antigo else None
+    if mi and _avisar(al, "milhas", mi, _brusca(mi_base, mi, rs=None)):
+        frases.append("📉 *Queda brusca em milhas:* %s → %s por pessoa (%s, %+.0f%% desde %s)" % (
+            _mil(mi_base), _mil(mi), achado["milhas"].get("programa"), _variacao(mi_base, mi)[0],
+            antigo["quando"][8:10] + "/" + antigo["quando"][5:7] + " " + antigo["quando"][11:16]))
     return frases
 
 
@@ -320,39 +339,114 @@ def _aeroporto(nome):
     return re.sub(r"^(Aeroporto( Internacional)?( de| do| da)? )|( International)? Airport$", "", nome or "").strip()
 
 
+def _atualizar_dia(e, hoje, hora, pag):
+    """Guarda primeiro/menor/maior/ultimo pagante do dia (e DIAS_GUARDADOS dias) para os resumos."""
+    dias = e.setdefault("dias", {})
+    d = dias.setdefault(hoje, {})
+    if pag:
+        d.setdefault("primeiro", pag)
+        d["ultimo"] = pag
+        if "min" not in d or pag < d["min"]:
+            d["min"], d["min_hora"] = pag, hora
+        d["max"] = max(d.get("max", pag), pag)
+    for k in sorted(dias)[:-DIAS_GUARDADOS]:
+        del dias[k]
+
+
+def _ontem(e, hoje):
+    """Ultimo pagante do dia anterior mais recente guardado."""
+    for k in sorted(e.get("dias") or {}, reverse=True):
+        if k < hoje and e["dias"][k].get("ultimo"):
+            return e["dias"][k]["ultimo"]
+    return None
+
+
+def _bloco(c, extra, atendentes):
+    """Bloco de um cliente: topicos com emoji + negrito (WhatsApp: *negrito*). `extra` = linhas do tipo de mensagem."""
+    f, ach = c["ficha"], c["achado"]
+    pax = ach.get("passageiros") or f.get("passageiros") or 1
+    quem = [f["responsavel"]] if f.get("responsavel") else list(atendentes)
+    linhas = ["", "━━━━━━━━━━━━", "👤 *%s*%s" % (f["cliente"], " · %s" % f["titulo"] if f.get("titulo") else "")]
+    if quem:
+        linhas.append("🙋 *Quem verifica:* %s" % " ".join("@" + q for q in quem))
+    pg = ach.get("pagante")
+    if no_orcamento(ach):
+        linhas += ["", "🔥 *ATENÇÃO MÁXIMA: OPORTUNIDADE REAL DE VENDA*",
+                   "Cabe no orçamento: %s × %d = *%s* (cliente pediu até %s)" % (
+                       _rs(pg["valor"]), pax, _rs(pg["valor"] * pax), _rs(ach["orcamento"] * pax))]
+    linhas += ["", "🔎 *Busca:* %s" % ach.get("busca", "?")]
+    linhas += [x for x in extra if not x.startswith("🔥")]
+    if pg:
+        linhas.append("💵 *Pagante hoje:* %s por pessoa%s%s%s · %s" % (
+            _rs(pg["valor"]), " ida e volta" if pg.get("volta") else "",
+            " (total %s para %d)" % (_rs(pg["valor"] * pax), pax) if pax > 1 else "",
+            " · saindo de *%s*" % _aeroporto(pg["origem"]) if pg.get("origem") else "", pg.get("voo") or ""))
+    elif ach.get("monitorar"):
+        linhas.append("💵 *Pagante hoje:* %s" % ("nenhum voo dentro do que o cliente aceita" if ach.get("google_ok")
+                                                  else "o Google não respondeu nesta checagem"))
+    m = ach.get("milhas")
+    if m and m.get("milhas"):
+        linhas.append("✈️ *Milhas hoje:* %s %s + %s taxas por pessoa%s%s" % (
+            _mil(m["milhas"]), m.get("programa"), _rs(m.get("taxas") or 0),
+            " · saindo de *%s*" % m["origem"] if m.get("origem") else "", " (%s)" % m["voo"] if m.get("voo") else ""))
+    if ach.get("leitura"):
+        linhas.append("🧠 *Contexto:* %s" % ach["leitura"])
+    return linhas
+
+
 def mensagem(alertas, atendentes=()):
-    """Um bloco por cliente, topicos com emoji + negrito (WhatsApp: *negrito*)."""
-    linhas = ["🔭 *MONITORAMENTO DE PREÇOS*"]
+    """Alerta durante o dia: so os cards que dispararam."""
+    linhas = ["🚨 *ALERTA DE PREÇO*"]
     for a in alertas:
-        f, ach = a["ficha"], a["achado"]
-        pax = ach.get("passageiros") or f.get("passageiros") or 1
-        quem = [f["responsavel"]] if f.get("responsavel") else list(atendentes)
-        linhas += ["", "━━━━━━━━━━━━", "👤 *%s*%s" % (f["cliente"], " · %s" % f["titulo"] if f.get("titulo") else "")]
-        if quem:
-            linhas.append("🙋 *Quem verifica:* %s" % " ".join("@" + q for q in quem))
-        pg = ach.get("pagante")
-        if no_orcamento(ach):
-            linhas += ["", "🔥 *ATENÇÃO MÁXIMA: OPORTUNIDADE REAL DE VENDA*",
-                       "Cabe no orçamento: %s × %d = *%s* (cliente pediu até %s)" % (
-                           _rs(pg["valor"]), pax, _rs(pg["valor"] * pax), _rs(ach["orcamento"] * pax))]
-        linhas += ["", "🔎 *Busca:* %s" % ach.get("busca", "?")]
-        linhas += [x for x in a["frases"] if not x.startswith("🔥")]
-        if pg:
-            linhas.append("💵 *Pagante hoje:* %s por pessoa%s%s%s · %s" % (
-                _rs(pg["valor"]), " ida e volta" if pg.get("volta") else "",
-                " (total %s para %d)" % (_rs(pg["valor"] * pax), pax) if pax > 1 else "",
-                " · saindo de *%s*" % _aeroporto(pg["origem"]) if pg.get("origem") else "", pg.get("voo") or ""))
-        m = ach.get("milhas")
-        if m and m.get("milhas"):
-            linhas.append("✈️ *Milhas hoje:* %s %s + %s taxas por pessoa%s%s" % (
-                _mil(m["milhas"]), m.get("programa"), _rs(m.get("taxas") or 0),
-                " · saindo de *%s*" % m["origem"] if m.get("origem") else "", " (%s)" % m["voo"] if m.get("voo") else ""))
-        if ach.get("leitura"):
-            linhas.append("🧠 *Contexto:* %s" % ach["leitura"])
+        linhas += _bloco(a, a["frases"], atendentes)
     return "\n".join(linhas)
 
 
-def rodar(plano=False, agora=None):
+def _vs(rotulo, antes, agora_):
+    var = _variacao(antes, agora_)
+    if not var:
+        return None
+    return "%s *%s:* %s → %s (%s)" % ("📊" if rotulo == "Vs cotado" else "📅", rotulo, _rs(antes), _rs(agora_),
+                                       "igual" if var[1] == 0 else "%+.0f%%" % var[0])
+
+
+def resumo(cartoes, tipo, agora, atendentes=()):
+    """Mensagem detalhada de abertura ('abertura') ou fechamento ('fechamento') do dia, todos os cards."""
+    hoje = agora.date().isoformat()
+    noorc = sum(1 for c in cartoes if no_orcamento(c["achado"]))
+    cab = "☀️ *MONITORAMENTO · ABERTURA DO DIA*" if tipo == "abertura" else "🌙 *MONITORAMENTO · FECHAMENTO DO DIA*"
+    linhas = [cab + " · " + agora.strftime("%d/%m"),
+              "%d cliente%s monitorado%s%s" % (len(cartoes), "s" if len(cartoes) != 1 else "", "s" if len(cartoes) != 1 else "",
+                                              " · 🔥 %d dentro do orçamento" % noorc if noorc else "")]
+    for c in sorted(cartoes, key=lambda c: not no_orcamento(c["achado"])):  # oportunidade primeiro
+        f, ach, e = c["ficha"], c["achado"], c["e"]
+        pag = (ach.get("pagante") or {}).get("valor")
+        enviado = f.get("valor_enviado_por_pax") if ach.get("comparavel") else None
+        extra = [_vs("Vs cotado", enviado, pag)]
+        if tipo == "abertura":
+            extra.append(_vs("Vs ontem", _ontem(e, hoje), pag))
+        else:
+            d = (e.get("dias") or {}).get(hoje) or {}
+            if d.get("min"):
+                extra.append("📅 *Hoje:* abriu %s · menor %s (%s) · maior %s · agora %s" % (
+                    _rs(d["primeiro"]), _rs(d["min"]), d["min_hora"], _rs(d["max"]), _rs(d["ultimo"])))
+        if ach.get("aviso"):
+            extra.append("⚠️ *%s:* %s" % ("Atenção" if tipo == "abertura" else "Segue pendente", ach["aviso"]))
+        linhas += _bloco(c, [x for x in extra if x], atendentes)
+    return "\n".join(linhas)
+
+
+def resumo_devido(diario, agora):
+    """'abertura' | 'fechamento' | None: a abertura sai na 1a rodada da manha, o fechamento na ultima da noite."""
+    hoje = agora.date().isoformat()
+    if agora.hour < ABERTURA_ATE_H and diario.get("abertura") != hoje:
+        return "abertura"
+    if agora.time() >= FECHAMENTO_A_PARTIR and diario.get("fechamento") != hoje:
+        return "fechamento"
+    return None
+
+
+def rodar(plano=False, agora=None, forcar=None):
     from google_voos import GoogleVoos
     agora = agora or dt.datetime.now(ga.BRT)
     try:
@@ -364,7 +458,9 @@ def rodar(plano=False, agora=None):
         estado = {}
     fichas = contexto(agora)
     chave = seats_aero.chave()
-    alertas, mexidos = [], []
+    alertas, cartoes, mexidos = [], [], []
+    diario = estado.setdefault("_diario", {})  # dia em que a abertura / o fechamento ja foram enviados
+    hoje, hora = agora.date().isoformat(), agora.strftime("%H:%M")
     with GoogleVoos() as gv:
         for f in fichas:
             cid = f["card"]
@@ -382,10 +478,11 @@ def rodar(plano=False, agora=None):
                 f["valor_enviado_por_pax"] = p["valor_cotado_por_pessoa"]
             achado = {"card": cid, "busca": _descrever(p), "comparavel": p["comparavel"],
                       "leitura": p["resumo"], "aviso": p["aviso"] or None, "pagante": None, "milhas": None,
-                      "orcamento": p.get("orcamento_por_pessoa") or None, "passageiros": p["passageiros"]}
+                      "orcamento": p.get("orcamento_por_pessoa") or None, "passageiros": p["passageiros"],
+                      "monitorar": p["monitorar"]}
             if p["monitorar"]:
                 try:
-                    achado["pagante"] = buscar_pagante(gv, p)
+                    achado["pagante"], achado["google_ok"] = buscar_pagante(gv, p)
                 except Exception as erro:
                     print("card %s: Google falhou (%s)" % (cid, type(erro).__name__))
                 if chave:
@@ -394,9 +491,11 @@ def rodar(plano=False, agora=None):
                     except Exception as erro:
                         print("card %s: seats.aero falhou (%s)" % (cid, type(erro).__name__))
             hist = e["historico"]
-            frases = avaliar(achado, f, hist[-1] if hist else None)
+            frases = avaliar(achado, f, e)
+            cartoes.append({"ficha": f, "achado": achado, "e": e})
             if frases:
                 alertas.append({"ficha": f, "achado": achado, "frases": frases})
+            _atualizar_dia(e, hoje, hora, (achado["pagante"] or {}).get("valor"))
             hist.append({"quando": agora.isoformat(timespec="minutes"), "busca": achado["busca"],
                          "milhas": achado["milhas"], "pagante": achado["pagante"], "aviso": achado["aviso"],
                          "no_orcamento": no_orcamento(achado)})
@@ -408,18 +507,25 @@ def rodar(plano=False, agora=None):
         print(n)
     if not chave:
         print("aviso: sem SEATS_AERO_API_KEY - rodada so com tarifa pagante")
-    texto = mensagem(alertas, ga.ATENDENTES) if alertas else None
+    tipo = resumo_devido(diario, agora) if forcar is None else forcar
+    if tipo:  # o resumo ja traz tudo o que um alerta traria: sai so ele
+        texto = resumo(cartoes, tipo, agora, ga.ATENDENTES)
+    else:
+        texto = mensagem(alertas, ga.ATENDENTES) if alertas else None
     if plano:
-        print(texto or "Nada relevante mudou (%d cards checados)." % len(fichas))
+        print(texto or "Silencio: nada de queda brusca nem de orçamento (%d cards checados)." % len(fichas))
         return texto
-    _gravar_estado(estado, mexidos)  # grava antes de enviar: se o envio falhar, a proxima rodada nao repete a mesma queda
+    _gravar_estado(estado, mexidos)  # grava antes de enviar: se o envio falhar, a proxima rodada nao repete o alerta
     if texto:
         canal, erro = ga.entregar([texto])
         print("enviado: %s" % canal if canal else "ERRO no envio: %s" % erro)
         if not canal:
-            sys.exit(3)
+            sys.exit(3)  # resumo nao marcado como enviado: a proxima rodada (30 min) tenta de novo
+        if tipo:
+            diario[tipo] = hoje
+            _gravar_estado(estado, ["_diario"])
     else:
-        print("Nada relevante mudou (%d cards checados)." % len(fichas))
+        print("Silencio: nada de queda brusca nem de orçamento (%d cards checados)." % len(fichas))
     return texto
 
 
@@ -427,11 +533,12 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("acao", choices=("contexto", "rodar"))
     ap.add_argument("--plano", action="store_true", help="so imprime a mensagem, nao envia nem grava")
+    ap.add_argument("--resumo", choices=("abertura", "fechamento"), help="com --plano: mostra esse resumo")
     args = ap.parse_args()
     if args.acao == "contexto":
         json.dump(contexto(), sys.stdout, ensure_ascii=False, separators=(",", ":"))
     else:
-        rodar(plano=args.plano)
+        rodar(plano=args.plano, forcar=args.resumo if args.plano else None)
 
 
 if __name__ == "__main__":
