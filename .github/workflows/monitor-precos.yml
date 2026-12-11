@@ -1,0 +1,74 @@
+name: Monitor de preços (Monitoramento, a cada 2h)
+
+# src/monitor_precos.py: cards da coluna Monitoramento do CRM -> a IA (OpenAI) le a conversa inteira do
+# VollyChat e diz o que monitorar -> tarifa pagante no Google Voos (Chrome de verdade) + milhas no seats.aero
+# -> alerta so mudanca relevante no grupo do time no WhatsApp (OpenWA), Telegram se falhar.
+# Repo do Actions e publico: o script nao imprime cliente aqui (LOG_SEGURO).
+#
+# Agendado pelo cron do proprio GitHub (atraso de alguns minutos nao importa para preco), 07h-21h BRT seg-sab.
+# concurrency: mesmo grupo dos outros que autenticam na Volly (refresh_token giratorio de uso unico).
+concurrency:
+  group: milhasflow-auth
+  cancel-in-progress: false
+
+on:
+  schedule:
+    - cron: "17 10,12,14,16,18,20,22 * * 1-6"   # 07h17 a 19h17 BRT
+    - cron: "17 0 * * 2-7"                       # 21h17 BRT (00h17 UTC do dia seguinte)
+  workflow_dispatch:
+    inputs:
+      plano:
+        description: "So gerar, sem enviar nem gravar"
+        type: boolean
+        default: false
+
+jobs:
+  monitor:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Instalar Chrome + Playwright
+        run: |
+          pip install playwright
+          if [ ! -x /opt/google/chrome/chrome ]; then
+            python3 -m playwright install --with-deps chrome
+          fi
+
+      - name: Checar preços e avisar o time
+        env:
+          PYTHONPATH: src
+          LOG_SEGURO: "1"
+          MILHASFLOW_EMAIL: ${{ secrets.MILHASFLOW_EMAIL }}
+          MILHASFLOW_SENHA: ${{ secrets.MILHASFLOW_SENHA }}
+          MILHASFLOW_ANON_KEY: ${{ secrets.MILHASFLOW_ANON_KEY }}
+          ORGANIZATION_ID: ${{ secrets.ORGANIZATION_ID }}
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_WEB_URL: ${{ secrets.SUPABASE_WEB_URL }}
+          SUPABASE_WEB_SERVICE_KEY: ${{ secrets.SUPABASE_WEB_SERVICE_KEY }}
+          CHAT_URL: ${{ secrets.CHAT_URL }}
+          CHAT_ANON_KEY: ${{ secrets.CHAT_ANON_KEY }}
+          CHAT_ORGANIZATION_ID: ${{ secrets.CHAT_ORGANIZATION_ID }}
+          CHAT_REFRESH_TOKEN: ${{ secrets.CHAT_REFRESH_TOKEN }}
+          TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          OPENAI_MODEL_MONITOR: ${{ vars.OPENAI_MODEL_GESTOR }}
+          GESTOR_APELIDOS: ${{ secrets.GESTOR_APELIDOS }}
+          GESTOR_EX_EQUIPE: ${{ secrets.GESTOR_EX_EQUIPE }}
+          GESTOR_WHATSAPP: ${{ secrets.GESTOR_WHATSAPP }}
+          SEATS_AERO_API_KEY: ${{ secrets.SEATS_AERO_API_KEY }}  # vazio = so tarifa pagante
+          OPENWA_URL: ${{ secrets.OPENWA_URL }}
+          OPENWA_SESSION_ID: ${{ secrets.OPENWA_SESSION_ID }}
+          OPENWA_API_KEY: ${{ secrets.OPENWA_API_KEY }}
+          WHATSAPP_GRUPO_TIME: ${{ secrets.WHATSAPP_GRUPO_TIME }}
+          PLANO: ${{ github.event.inputs.plano }}
+        run: |
+          ARGS=""
+          if [ "$PLANO" = "true" ]; then ARGS="--plano"; fi
+          xvfb-run -a python3 src/monitor_precos.py rodar $ARGS
