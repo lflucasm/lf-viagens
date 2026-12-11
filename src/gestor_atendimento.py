@@ -30,6 +30,7 @@ import random
 import re
 import sys
 import time
+import unicodedata
 import urllib.request
 from collections import defaultdict
 
@@ -116,10 +117,19 @@ def _primeiro(nome):
     return (nome or "").strip().split(" ")[0] or "?"
 
 
+def _chave(nome):
+    """CRM grava "yasmim ..." e a lista tem "Yasmin": compara sem caixa, sem acento e com m/n final iguais."""
+    s = unicodedata.normalize("NFKD", (nome or "").strip().lower()).encode("ascii", "ignore").decode()
+    return re.sub(r"m$", "n", s)
+
+
 def _responsavel(nome):
-    """Primeiro nome de quem pode ficar com o card; ex-equipe e quem nao atende (o dono) viram None = "Sem dono"."""
+    """Primeiro nome de quem pode ficar com o card, grafado como em GESTOR_ATENDENTES; ex-equipe e quem nao
+    atende (o dono) viram None = "Sem dono"."""
     p = _primeiro(nome) if nome else None
-    return p if p and p.lower() not in EX_EQUIPE and (not ATENDENTES or p in ATENDENTES) else None
+    if not p or _chave(p) in {_chave(x) for x in EX_EQUIPE}:
+        return None
+    return next((a for a in ATENDENTES if _chave(a) == _chave(p)), None) if ATENDENTES else p
 
 
 def _nomes_membros(vc):
@@ -500,7 +510,7 @@ def coletar_chat(agora, desde, cards, fone_cliente, pos_venda=None):
         elif any(_papel(m, nomes) == "CLIENTE" for m in ms):
             ult = quem[-1][7:-1] if quem else None  # "EQUIPE(Ana)" -> "Ana"; so atendente vira dono
             sem_card.append({"id": "conv-" + c["id"][:8], "contato": nome, "etiquetas": _tags(c), "conversa": texto,
-                             "horas_esperando": h, "dono": ult if ult in ATENDENTES else None,
+                             "horas_esperando": h, "dono": _responsavel(ult) if ATENDENTES else None,
                              "followup_da_luna": luna.get(c["id"])})
         if h:
             esperando.append({"contato": nome, "card": cid[:8] if cid else None, "horas_esperando": h,
@@ -925,7 +935,7 @@ def checagem(cards, esperando, conversas_pv=(), turno="meio", quentes=(), agora=
 
     def dono(nome):
         # so atendente recebe a tarefa (o dono do negocio e ex-equipe ficam de fora); o resto vai para "Sem dono"
-        return nome if nome and nome not in ("celular", "ex-membro") and (not ATENDENTES or nome in ATENDENTES) else None
+        return _responsavel(nome) if nome not in ("celular", "ex-membro") else None
 
     for e in esperando:
         if not ESPERA_H <= e["horas_esperando"] <= TETO_H:
