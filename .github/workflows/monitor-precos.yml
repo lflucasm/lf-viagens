@@ -5,16 +5,14 @@ name: Monitor de preços (Monitoramento, a cada 2h)
 # -> alerta so mudanca relevante no grupo do time no WhatsApp (OpenWA), Telegram se falhar.
 # Repo do Actions e publico: o script nao imprime cliente aqui (LOG_SEGURO).
 #
-# Agendado pelo cron do proprio GitHub (atraso de alguns minutos nao importa para preco), 09h30-21h30 BRT seg-sab (antes disso o time nao age).
+# Disparado pelo vigia (pg_cron, migration 20261211130000): a cada 2h, 09h30-21h30 BRT, seg-sab
+# (antes disso o time nao age). O cron do GitHub nao disparou no 1o dia, por isso saiu daqui.
 # concurrency: mesmo grupo dos outros que autenticam na Volly (refresh_token giratorio de uso unico).
 concurrency:
   group: milhasflow-auth
   cancel-in-progress: false
 
 on:
-  schedule:
-    - cron: "30 12,14,16,18,20,22 * * 1-6"   # 09h30 a 19h30 BRT
-    - cron: "30 0 * * 0,2-6"                  # 21h30 BRT (00h30 UTC do dia seguinte)
   workflow_dispatch:
     inputs:
       plano:
