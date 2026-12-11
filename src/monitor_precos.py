@@ -347,6 +347,10 @@ def rodar(plano=False, agora=None):
                          "milhas": achado["milhas"], "pagante": achado["pagante"], "aviso": achado["aviso"]})
             del hist[:-HISTORICO]
             mexidos.append(cid)
+    # so numeros passam no log do repo publico (sitecustomize): cards checados, com pagante, com milhas
+    for n in (len(fichas), sum(1 for c in mexidos if estado[c]["historico"][-1]["pagante"]),
+              sum(1 for c in mexidos if estado[c]["historico"][-1]["milhas"])):
+        print(n)
     if not chave:
         print("aviso: sem SEATS_AERO_API_KEY - rodada so com tarifa pagante")
     texto = mensagem(alertas) if alertas else None
