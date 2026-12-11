@@ -69,6 +69,12 @@ assert "R$ 2.134 × 2 = *R$ 4.268* (cliente pediu até R$ 5.000)" in txt, txt
 assert "saindo de *Brasília*" in txt and "(total R$ 4.268 para 2)" in txt and "Entrou no orçamento" not in txt
 txt = mp.mensagem([{"ficha": {"cliente": "Ana", "responsavel": "Ana"}, "achado": {"busca": "x"}, "frases": []}], ["Ana", "Bia"])
 assert "@Ana" in txt and "@Bia" not in txt
+# dono: CRM se for atendente; senao quem do time mais falou nesta demanda; senao ninguem (marca o time todo)
+mp.ga.ATENDENTES[:] = ["Ana", "Bia"]
+fala = ["CLIENTE", "EQUIPE(Lucas)", "EQUIPE(Ana)", "EQUIPE(Ana)", "EQUIPE(celular)", "LUNA"]
+assert mp._dono("Bia Souza", fala) == "Bia"
+assert mp._dono("Lucas Dono", fala) == "Ana" and mp._dono(None, fala) == "Ana"
+assert mp._dono("Lucas Dono", ["EQUIPE(Lucas)", "EQUIPE(celular)", "CLIENTE"]) is None
 print(mp.mensagem([{"ficha": {"cliente": "Cliente X", "titulo": "Lisboa", "responsavel": None, "passageiros": 2},
                     "achado": ach, "frases": fr + ["📉 *Pagante caiu:* R$ 2.134 por pessoa (-16% vs o que enviamos, R$ 2.530)"]}], ["Ana", "Bia"]))
 print("ok")

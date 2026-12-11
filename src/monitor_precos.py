@@ -20,6 +20,7 @@ Uso:
 """
 
 import argparse
+import collections
 import datetime as dt
 import hashlib
 import json
@@ -72,6 +73,18 @@ def _gravar_estado(estado, cards):
                          on_conflict="card")
 
 
+def _dono(responsavel_crm, papeis):
+    """Quem e marcado: o responsavel do card no CRM se for atendente; senao (card no nome do Lucas) o atendente
+    que mais falou na conversa desta demanda; None = ninguem claro, a mensagem marca o time todo."""
+    dono = ga._responsavel(responsavel_crm) if responsavel_crm else None
+    if dono:
+        return dono
+    falas = collections.Counter(ga._responsavel(x[7:-1]) for x in papeis
+                                if x.startswith("EQUIPE(") and x not in ("EQUIPE(celular)", "EQUIPE(ex-membro)"))
+    falas.pop(None, None)
+    return falas.most_common(1)[0][0] if falas else None
+
+
 def contexto(agora=None):
     agora = agora or dt.datetime.now(ga.BRT)
     v = Volly()
@@ -102,8 +115,7 @@ def contexto(agora=None):
         cid = q["id"][:8]
         fichas.append({
             "card": cid, "cliente": ga._completo(q.get("client_name")), "titulo": q.get("title"),
-            # dono do card so se for atendente; card do Lucas (ou sem dono) fica com o time todo (GESTOR_ATENDENTES)
-            "responsavel": ga._responsavel(q.get("responsible_name")) if q.get("responsible_name") else None,
+            "responsavel": _dono(q.get("responsible_name"), [ga._papel(m, nomes) for m in msgs]),
             "dias_em_monitoramento": (agora - entrou).days if entrou else None,
             "passageiros": pax, "valor_enviado_total": valor,
             "valor_enviado_por_pax": round(valor / pax, 2) if valor else None,
