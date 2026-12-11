@@ -1,8 +1,9 @@
 """Monitor de preco dos cards em Monitoramento (milhas + tarifa pagante). Roda sozinho na nuvem a cada 2h.
 
 Divisao de trabalho (a IA interpreta, o codigo busca, compara e decide o alerta):
-  1. contexto    -> por card: o que foi cotado (trechos, valor, passageiros) e a conversa inteira do VollyChat.
-  2. interpretar -> a IA (OpenAI, como o Gestor) le a conversa desde o comeco da cotacao e devolve o PEDIDO:
+  1. contexto    -> por card: o que foi cotado (trechos, valor, passageiros) e a conversa do VollyChat desde a
+                    vespera da criacao do card (compras antigas do mesmo cliente ficam de fora).
+  2. interpretar -> a IA (OpenAI, como o Gestor) le essa conversa e devolve o PEDIDO:
                     aeroportos, datas/janela, passageiros, valor cotado por pessoa (o CRM as vezes guarda o
                     total de 2+ pessoas), limite de paradas/conexao (nada de conexao absurda que o cliente nao
                     aceitaria), orcamento, objecao. So chama a IA de novo quando a conversa ou a cotacao mudam.
@@ -37,7 +38,10 @@ import supabase_rest
 TABELA = "monitor_precos"
 COLUNA = "Monitoramento"
 DIAS_CONVERSA = 120
-MSGS = 150  # a conversa inteira da cotacao, nao so o fim: e la que o cliente diz datas, pax e o que nao aceita
+MSGS = 200  # a conversa DESTA demanda inteira, nao so o fim: e la que o cliente diz datas, pax e o que nao aceita
+# Conversa so a partir da vespera do dia em que o card foi criado: cliente recorrente tem historico de outras
+# compras que so confunde a IA e gasta token. A vespera cobre o pedido que chega antes de o card ser aberto.
+VESPERA = dt.timedelta(days=1)
 # Mudanca relevante (decisao de codigo, nao da IA): queda >= 5% ou >= R$ 150 por pessoa; alta >= 10%.
 QUEDA_PCT, QUEDA_RS, ALTA_PCT = 5.0, 150.0, 10.0
 HISTORICO = 20  # observacoes guardadas por card
@@ -91,7 +95,9 @@ def contexto(agora=None):
         valor = f.get("value") or q.get("total_value")
         entrou = ga._ts(p.get("stage_entered_at"))
         conv = conversa_do_fone.get(fone_do_cliente.get(q.get("client_id")) or "-")
-        msgs = vc.ultimas_mensagens(conv, n=MSGS) if conv else []
+        criado = ga._ts(q.get("created_at"))
+        desde = (criado.astimezone(ga.BRT).replace(hour=0, minute=0, second=0, microsecond=0) - VESPERA).isoformat() if criado else None
+        msgs = vc.ultimas_mensagens(conv, n=MSGS, desde=desde) if conv else []
         cid = q["id"][:8]
         fichas.append({
             "card": cid, "cliente": ga._completo(q.get("client_name")), "titulo": q.get("title"),
@@ -109,7 +115,8 @@ def contexto(agora=None):
 
 PROMPT = """Voce e o analista de precos da LF Viagens (agencia de passagens). O cliente abaixo esta na coluna
 Monitoramento do CRM: ja recebeu cotacao e estamos de olho no preco para voltar a falar com ele quando ficar bom.
-Leia a conversa INTEIRA, desde o comeco da cotacao, e o que foi cotado, e diga o que monitorar.
+Leia toda a conversa desta demanda (ela comeca na vespera da criacao do card) e o que foi cotado, e diga o que
+monitorar.
 
 Regras:
 - Aeroportos em codigo IATA. Pode listar mais de um por ponta so se o cliente aceita (ex.: GRU e CGH).
