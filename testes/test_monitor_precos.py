@@ -127,12 +127,21 @@ fe = mp.resumo([c1, c2], "fechamento", agora, ["Ana", "Bia"])
 assert fe.startswith("🌙 *MONITORAMENTO · FECHAMENTO DO DIA*")
 assert "📅 *Hoje:* abriu R$ 2.300 · menor R$ 2.134 (14:00) · maior R$ 2.300 · agora R$ 2.134" in fe
 assert "⚠️ *Segue pendente:* datas da conversa" in fe and "Vs ontem" not in fe
-# quando sai cada resumo: abertura na 1a rodada da manha (so 1x), fechamento a partir das 21h25 (so 1x)
+# 4 resumos por dia (09h30, 14h, 18h, 22h): cada um 1x, na 1a rodada a partir do horario, dentro da tolerancia
 at = lambda h, m=0: dt.datetime(2026, 12, 12, h, m, tzinfo=mp.ga.BRT)
-assert mp.resumo_devido({}, at(9, 30)) == "abertura" and mp.resumo_devido({"abertura": hoje}, at(10)) is None
-assert mp.resumo_devido({}, at(15)) is None and mp.resumo_devido({"abertura": hoje}, at(21, 24)) is None
-assert mp.resumo_devido({"abertura": hoje}, at(21, 30)) == "fechamento"
-assert mp.resumo_devido({"abertura": hoje, "fechamento": hoje}, at(21, 30)) is None
+feitos = lambda *ks: {k: hoje for k in ks}
+assert mp.resumo_devido({}, at(9, 29)) is None and mp.resumo_devido({}, at(9, 30)) == "abertura"
+assert mp.resumo_devido(feitos("abertura"), at(10)) is None and mp.resumo_devido({}, at(12, 59)) == "abertura" and mp.resumo_devido({}, at(13)) is None
+assert mp.resumo_devido(feitos("abertura"), at(13, 59)) is None and mp.resumo_devido(feitos("abertura"), at(14)) == "tarde"
+assert mp.resumo_devido(feitos("abertura", "tarde"), at(14, 30)) is None
+assert mp.resumo_devido(feitos("abertura", "tarde"), at(18)) == "fim_tarde"
+assert mp.resumo_devido(feitos("abertura", "tarde", "fim_tarde"), at(21, 30)) is None
+assert mp.resumo_devido(feitos("abertura", "tarde", "fim_tarde"), at(22)) == "fechamento"
+assert mp.resumo_devido(feitos("abertura", "tarde", "fim_tarde", "fechamento"), at(22)) is None
 assert mp.resumo_devido({"abertura": "2026-12-11"}, at(9, 30)) == "abertura"        # outro dia
+assert mp.resumo_devido(feitos("abertura"), at(16)) is None                         # tarde perdida (>2h): pula
+for tipo, cab in (("tarde", "🌤️ *MONITORAMENTO · INÍCIO DA TARDE*"), ("fim_tarde", "🌇 *MONITORAMENTO · FINAL DA TARDE*")):
+    x = mp.resumo([c1, c2], tipo, agora, ["Ana", "Bia"])
+    assert x.startswith(cab) and "📅 *Hoje:* abriu" in x and "Vs ontem" not in x
 print(ab)
 print("ok")

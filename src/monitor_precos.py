@@ -1,4 +1,4 @@
-"""Monitor de preco dos cards em Monitoramento (milhas + tarifa pagante). Roda sozinho na nuvem a cada 30 min, em silencio.
+"""Monitor de preco dos cards em Monitoramento (milhas + tarifa pagante). Roda sozinho na nuvem a cada 30 min, em silencio (mensagem so em alerta e nos 4 resumos).
 
 Divisao de trabalho (a IA interpreta, o codigo busca, compara e decide o alerta):
   1. contexto    -> por card: o que foi cotado (trechos, valor, passageiros) e a conversa do VollyChat desde a
@@ -10,8 +10,8 @@ Divisao de trabalho (a IA interpreta, o codigo busca, compara e decide o alerta)
   3. buscas      -> tarifa pagante no Google Voos (google_voos.py) e milhas no seats.aero (seats_aero.py).
   4. avaliar     -> durante o dia SO manda alerta em 2 casos: queda brusca em relacao ao que cotamos, ou
                     entrou no orcamento do cliente. O resto fica quieto.
-  5. resumos     -> abertura (1a rodada do dia) e fechamento (ultima), detalhados: todos os cards, variacao
-                    vs cotado e vs ontem, avisos de CRM, menor/maior preco do dia.
+  5. resumos     -> 4 por dia (09h30, 14h, 18h, 22h), detalhados: todos os cards, variacao vs cotado e
+                    vs ontem, avisos de CRM, menor/maior preco do dia.
   6. entrega     -> grupo do time no WhatsApp (OpenWA), ou Telegram se o OpenWA falhar (mesmo canal do Gestor).
 
 Estado (historico de precos + pedido interpretado) na tabela monitor_precos do Supabase do painel.
@@ -52,8 +52,12 @@ VESPERA = dt.timedelta(days=1)
 QUEDA_PCT, QUEDA_RS, REPETE_PCT = 10.0, 250.0, 5.0
 HISTORICO = 48  # observacoes guardadas por card (24h de checagens de 30 min)
 DIAS_GUARDADOS = 4  # resumo por dia (primeiro/menor/maior/ultimo preco) para o "vs ontem"
-ABERTURA_ATE_H = 13  # a abertura so sai de manha; fechamento a partir de 21h25 (a ultima rodada e 21h30)
-FECHAMENTO_A_PARTIR = dt.time(21, 25)
+# 4 resumos completos por dia: (chave, a partir de, tolera atraso ate, titulo). Cada um sai 1x por dia, na 1a rodada
+# a partir do horario; passou da tolerancia (rodadas falhando) o resumo daquela faixa e pulado.
+RESUMOS = (("abertura", dt.time(9, 30), dt.timedelta(hours=3, minutes=30), "☀️ *MONITORAMENTO · ABERTURA DO DIA*"),
+           ("tarde", dt.time(14, 0), dt.timedelta(hours=2), "🌤️ *MONITORAMENTO · INÍCIO DA TARDE*"),
+           ("fim_tarde", dt.time(18, 0), dt.timedelta(hours=2), "🌇 *MONITORAMENTO · FINAL DA TARDE*"),
+           ("fechamento", dt.time(22, 0), dt.timedelta(hours=1), "🌙 *MONITORAMENTO · FECHAMENTO DO DIA*"))
 MAX_DATAS_GOOGLE = 3
 
 
@@ -411,10 +415,11 @@ def _vs(rotulo, antes, agora_):
 
 
 def resumo(cartoes, tipo, agora, atendentes=()):
-    """Mensagem detalhada de abertura ('abertura') ou fechamento ('fechamento') do dia, todos os cards."""
+    """Resumo completo (tipo = chave de RESUMOS), todos os cards. A abertura compara com ontem; os demais mostram
+    como o dia andou ate agora."""
     hoje = agora.date().isoformat()
     noorc = sum(1 for c in cartoes if no_orcamento(c["achado"]))
-    cab = "☀️ *MONITORAMENTO · ABERTURA DO DIA*" if tipo == "abertura" else "🌙 *MONITORAMENTO · FECHAMENTO DO DIA*"
+    cab = next(r[3] for r in RESUMOS if r[0] == tipo)
     linhas = [cab + " · " + agora.strftime("%d/%m"),
               "%d cliente%s monitorado%s%s" % (len(cartoes), "s" if len(cartoes) != 1 else "", "s" if len(cartoes) != 1 else "",
                                               " · 🔥 %d dentro do orçamento" % noorc if noorc else "")]
@@ -437,12 +442,12 @@ def resumo(cartoes, tipo, agora, atendentes=()):
 
 
 def resumo_devido(diario, agora):
-    """'abertura' | 'fechamento' | None: a abertura sai na 1a rodada da manha, o fechamento na ultima da noite."""
+    """Chave do resumo que esta na hora (ainda nao enviado hoje, dentro da tolerancia) ou None."""
     hoje = agora.date().isoformat()
-    if agora.hour < ABERTURA_ATE_H and diario.get("abertura") != hoje:
-        return "abertura"
-    if agora.time() >= FECHAMENTO_A_PARTIR and diario.get("fechamento") != hoje:
-        return "fechamento"
+    for chave, desde, tolera, _ in RESUMOS:
+        inicio = dt.datetime.combine(agora.date(), desde, tzinfo=agora.tzinfo)
+        if inicio <= agora < inicio + tolera and diario.get(chave) != hoje:
+            return chave
     return None
 
 
@@ -533,7 +538,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("acao", choices=("contexto", "rodar"))
     ap.add_argument("--plano", action="store_true", help="so imprime a mensagem, nao envia nem grava")
-    ap.add_argument("--resumo", choices=("abertura", "fechamento"), help="com --plano: mostra esse resumo")
+    ap.add_argument("--resumo", choices=[r[0] for r in RESUMOS], help="com --plano: mostra esse resumo")
     args = ap.parse_args()
     if args.acao == "contexto":
         json.dump(contexto(), sys.stdout, ensure_ascii=False, separators=(",", ":"))
