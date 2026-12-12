@@ -19,6 +19,10 @@ on:
         description: "So gerar, sem enviar nem gravar"
         type: boolean
         default: false
+      resumo:
+        description: "Com plano: forcar um resumo (abertura, tarde, fim_tarde, fechamento)"
+        type: string
+        default: ""
 
 jobs:
   monitor:
@@ -67,7 +71,9 @@ jobs:
           OPENWA_API_KEY: ${{ secrets.OPENWA_API_KEY }}
           WHATSAPP_GRUPO_TIME: ${{ secrets.WHATSAPP_GRUPO_TIME }}
           PLANO: ${{ github.event.inputs.plano }}
+          RESUMO: ${{ github.event.inputs.resumo }}
         run: |
           ARGS=""
           if [ "$PLANO" = "true" ]; then ARGS="--plano"; fi
+          if [ "$PLANO" = "true" ] && [ -n "$RESUMO" ]; then ARGS="$ARGS --resumo $RESUMO"; fi
           xvfb-run -a python3 src/monitor_precos.py rodar $ARGS
