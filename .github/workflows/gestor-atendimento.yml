@@ -1,13 +1,13 @@
-name: Gestor de atendimento (08h / checagem 13h / checagem 17h / fechamento 20h30)
+name: Gestor de atendimento (08h / checagem 13h / checagem 17h / fechamento 21h)
 
 # src/gestor_atendimento.py: le CRM da Volly + VollyChat, a IA (OpenAI) monta
 # o briefing/resumo com o playbook de docs/atendimento/gestor/playbook.md e
 # entrega no grupo do time no WhatsApp (OpenWA) - ou no Telegram enquanto o
-# OpenWA nao estiver no ar. Sabado 20h30 tambem confere as previsoes da semana.
+# OpenWA nao estiver no ar. Sabado 21h tambem confere as previsoes da semana.
 # Turnos "meio" (13h) e "tarde" (17h) NAO usam IA: cotacao nova parada ha 2h+,
 # cliente esperando ha 3h+ e quente da manha ainda aberto, por atendente; nada pendente, nao envia.
 #
-# Disparado pelo vigia (pg_cron, migration 20261208010000): 08h, 13h, 17h e 20h30,
+# Disparado pelo vigia (pg_cron, migration 20261208010000): 08h, 13h, 17h e 21h,
 # seg a sab. Repo do Actions e publico: o script nao imprime nada de cliente aqui.
 #
 # concurrency: mesmo grupo dos outros que autenticam na Volly (refresh_token
