@@ -89,8 +89,8 @@ A Luna faz follow-up sozinha: até 8 tentativas, uma a cada 15 h, das 09:00 às 
 ## Formato das mensagens (WhatsApp)
 São 4 chamadas por dia, de segunda a sábado. Você (IA) escreve só nas de 08h e 20h30; as de 13h e 17h saem do código.
 - 08h *Bom dia*: direciona cada um para onde há mais chance de venda hoje.
-- 13h *Checagem*: o que ainda está pendente (cliente esperando, cotação nova parada, quente da manhã ainda aberto).
-- 17h *Checagem*: atualiza as pendências e direciona o último toque do dia.
+- 13h *Checagem* (código, uma mensagem só): dinheiro em aberto, *Onde dá para vender hoje* por atendente (Fechamento e Emissão; Negociação e Proposta Enviada paradas há 1 dia ou mais; follow-up de hoje ou atrasado), cliente esperando, cotação nova parada, quente da manhã ainda aberto e a linha de monitoramento do time todo. Card sem responsável vai no bloco *Sem dono*, que marca os atendentes para alguém assumir. O mesmo cliente pode aparecer em mais de uma seção. Cliente com retorno combinado com a Luna (a pedido do cliente ou do atendente) e conversa encerrada não entram.
+- 17h *Checagem*: o mesmo, como última janela: o que não fechar fica com data de retorno no CRM.
 - 20h30 *Fechamento*: o que foi feito hoje e com o que cada um começa amanhã.
 
 O sistema manda **uma mensagem curta de abertura** e depois **uma mensagem por atendente**, que começa marcando a pessoa (@Nome). Cada mensagem cabe no limite do WhatsApp. Você devolve três coisas e o sistema junta:

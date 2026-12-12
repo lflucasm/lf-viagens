@@ -27,6 +27,18 @@ conv = {"c": [m("in", "oi", t="2026-12-01T10:00:00+00:00"),
 t = g.metricas_time(conv, nomes)
 assert t["EQUIPE(Carla)"] == {"msgs_enviadas": 1, "respostas": 1, "resposta_media_min": 30} and "AUTOMACAO" not in t
 
+# espera dispensada: encerrada depois da ultima msg do cliente, ou retorno agendado (cliente/atendente pediu)
+agora = dt.datetime(2026, 12, 11, 16, 0, tzinfo=dt.timezone.utc)
+ult = dt.datetime(2026, 12, 11, 15, 19, tzinfo=dt.timezone.utc)
+assert g.dispensa_espera(ult, ult + dt.timedelta(minutes=36), None, agora) == "encerrada"
+assert g.dispensa_espera(ult, ult - dt.timedelta(hours=1), None, agora) is None  # cliente escreveu de novo depois
+assert g.dispensa_espera(ult, None, None, agora) is None
+jan = {"next_contact_at": "2027-01-10T12:00:00+00:00", "next_contact_asked_by_customer": True, "last_reason": ""}
+assert g.dispensa_espera(ult, None, jan, agora) == "luna"
+assert g.dispensa_espera(ult, None, dict(jan, next_contact_asked_by_customer=False, last_reason="atendente agendou"), agora) == "luna"
+assert g.dispensa_espera(ult, None, dict(jan, next_contact_asked_by_customer=False), agora) is None  # Luna decidiu: pergunta segue aberta
+assert g.dispensa_espera(ult, None, dict(jan, next_contact_at="2026-12-10T12:00:00+00:00"), agora) is None  # data ja passou
+
 # situacao: ganho em qualquer funil = fechou; so perdidos = perdeu
 funis = {"fc": "Funil Comercial", "rv": "Recuperação de Venda", "pv": "Pós-Venda"}
 pl = [{"funnel_id": "fc", "quote_id": "aaaaaaaa-1", "column_key": "perdido"},
@@ -97,11 +109,12 @@ es = [{"contato": "Bia Souza", "card": None, "horas_esperando": 4, "ultimo_do_ti
       {"contato": "Edu", "card": None, "horas_esperando": 2, "ultimo_do_time": None}]
 ms = g.checagem(cs, es)
 m = "\n\n".join(ms)
-assert ms[0].startswith("⏰ *Checagem 13h*") and "⏳ *Pendências agora*: 2 esperando resposta · 1 cotação nova parada" in ms[0]
-assert "@Ana · 1 pendência\n\n🔴 *Responder agora*\n1. *Zé* · NAT > SP\n   → Responder agora (cotação nova parada há 5h)" in m
+assert len(ms) == 1 and ms[0].startswith("⏰ *Checagem 13h*") and "⏳ *Pendências agora*: 2 esperando resposta · 1 cotação nova parada" in ms[0]
+assert "*Zé* · NAT > SP\n   → Responder agora (cotação nova parada há 5h)" in m
 assert "Li" not in m and "Velho" not in m and "Edu" not in m                       # novo demais, velho demais, espera curta
 assert "@Carla · 1 pendência\n\n🔴 *Responder agora*\n1. *Bia Souza* · sem card no CRM" in m                 # nome completo, dono = quem falou por ultimo
 assert g._completo("  Ana   Paula Souza ") == "Ana Paula Souza" and g._completo(None) == "?"
+# sem responsavel: bloco "Sem dono" marca os atendentes para alguem pegar
 assert "🙋 *Sem dono* · @Ana @Carla, quem assumir responde" in m and "   → Assumir e responder (cliente esperando há 6h)" in m
 assert g.checagem({}, []) is None
 # dono do negocio nao e atendente -> Sem dono; espera acima de 48h fica para o briefing; mesmo cliente 1 vez
@@ -119,9 +132,9 @@ hist = [{"criado_em": "2026-12-08T11:00:00+00:00", "turno": "manha", "previsoes"
 q = g.quentes_da_manha(hist, cs, agora)
 assert [(x["cliente"], x["chance"], x["dono"], x["parado"]) for x in q] == [("Zé", 74, "Ana", True)], q
 mt = g.checagem({}, [], (), "tarde", q, agora)
-assert mt[0].startswith("⏳ *Checagem 17h* · ter 08/12") and "1 quente da manhã sem avanço" in mt[0]
-assert mt[1] == ("@Ana · 1 pendência\n\n🔥 *Quentes da manhã sem avanço* · último toque hoje\n1. *Zé* · NAT > SP · 74%\n"
-                 "   → Fechar ou marcar o próximo passo com data"), mt[1]
+assert mt[0].startswith("⏳ *Checagem 17h* · ter 08/12") and "1 quente da manhã sem avanço" in mt[0] and "Luna só vai até 19h30" in mt[0]
+assert ("@Ana · 1 pendência\n\n🔥 *Quentes da manhã sem avanço* · último toque hoje\n1. *Zé* · NAT > SP · 74%\n"
+        "   → Fechar ou marcar o próximo passo com data") in mt[0], mt[0]
 # 13h completo: placar desde o bom dia, valor, acao da manha, o que andou, em jogo, quem esta em dia
 hist[0]["previsoes"][0].update(acao="enviar a proposta revisada", motivo="pediu desconto")
 cs2 = dict(cs, a={"id": "ca", "cliente": "Lu", "coluna": "Proposta Enviada", "horas_na_coluna": 2, "titulo": "Z", "responsavel": "Carla"})
@@ -129,13 +142,44 @@ cs2["1"] = dict(cs["1"], valor=3600)
 mov = {"aprovados": [{"cliente": "Mo", "valor": 8000, "responsavel": "Ana"}], "cards_novos": [{}, {}], "perdidos": []}
 mc = g.checagem(cs2, [], (), "meio", g.quentes_da_manha(hist, cs2, agora), agora, mov, {"Ana": 20000}, (), 6)
 assert "📊 *Desde o bom dia*: 1 aprovado (R$ 8 mil) · 2 cards novos · 1 andou de etapa" in mc[0], mc[0]
-ana = next(x for x in mc if x.startswith("@Ana"))
-assert ana.startswith("@Ana · 2 pendências · R$ 20 mil em jogo") and "1. *Zé* · NAT > SP · R$ 3,6 mil" in ana
+ana = mc[0]
+assert "@Ana · 2 pendências · R$ 20 mil em jogo" in ana and "1. *Zé* · NAT > SP · R$ 3,6 mil" in ana
 assert "   → Enviar a proposta revisada (pediu desconto)" in ana and "✅ *Andou desde o bom dia*: Mo (aprovado)" in ana
-assert "@Carla · tudo em dia\n\n✅ *Andou desde o bom dia*: Lu (Proposta Enviada)" in mc
+assert "✅ *Sem pendência*: @Carla (andou: Lu (Proposta Enviada))" in ana and "@Carla ·" not in ana
 # quente que andou de coluna desde a manha nao e cobrado
 assert not g.quentes_da_manha(hist, dict(cs, **{"1": dict(cs["1"], coluna="Proposta Enviada", horas_na_coluna=1)}), agora)[0]["parado"]
 assert g.quentes_da_manha([], cs, agora) == []
+
+# dinheiro primeiro: Fechamento sempre, Negociacao/Proposta parada 1 dia+, follow-up vencido; retorno combinado, recuperacao e
+# card novo ficam de fora; sem responsavel vai para o "Sem dono" (marca todos); monitoramento e do time todo; pode repetir
+c = lambda i, cli, col, **k: dict({"id": i, "cliente": cli, "coluna": col, "funil": "Funil Comercial", "titulo": "T" + i, "valor": 1000,
+                                  "responsavel": "Ana", "dias_na_coluna": 3, "horas_na_coluna": 72}, **k)
+cs3 = {"f": c("f", "Paulo", "Fechamento", valor=12000, responsavel=None, dias_na_coluna=0, horas_na_coluna=20),
+       "n": c("n", "Marta", "Negociação", valor=38000, followup="atrasado desde 2026-12-09"),
+       "p": c("p", "Lia", "Proposta Enviada", valor=9000, responsavel="Carla"),
+       "p0": c("p0", "Novo", "Proposta Enviada", dias_na_coluna=0, horas_na_coluna=5),                       # proposta de hoje: Luna toca
+       "j": c("j", "Jan", "Negociação", followup_da_luna={"quem_agendou": "cliente pediu", "proximo_contato": "10/01 09:00"}),
+       "r": c("r", "Rec", "Negociação", funil="Recuperação de Venda"),
+       "m": c("m", "Mon", "Monitoramento"),
+       "e": c("e", "Esp", "Negociação", valor=5000)}
+assert [x["id"] for x in g.vender_hoje(cs3)] == ["f", "n", "e", "p"]       # fechamento, depois negociacao por valor, proposta
+agora = dt.datetime(2026, 12, 11, 13, 0, tzinfo=g.BRT)
+mon = [{"cliente": "Zeus", "dias": None, "avaliado": False}, {"cliente": "Juarez", "dias": 19, "avaliado": True},
+       {"cliente": "Diego", "dias": 7, "avaliado": True}]
+r = g.checagem(cs3, [{"contato": "Esp", "card": "e", "horas_esperando": 5, "ultimo_do_time": "EQUIPE(Ana)"}], (), "meio", (), agora,
+               None, {}, mon, None, [{"proximo_contato": "11/12 15:00"}, {"proximo_contato": "11/12 12:00"}, {"proximo_contato": "12/12 09:00"}])
+t = r[0]
+assert "💰 *Em jogo*: R$ 67 mil em aberto no funil · R$ 64 mil para vender hoje" in t, t
+assert "Jan" not in t and "Rec" not in t and "Novo" not in t and "Mon (" not in t
+assert "🤖 *Luna* ainda faz 1 follow-up hoje" in t                                                  # so o das 15h: o das 12h passou, o de amanha nao
+assert t.count("*Esp*") == 2                                             # esperando resposta e tambem para vender hoje
+assert ("🙋 *Sem dono* · @Ana @Carla, quem assumir responde · 1 pendência\n\n💰 *Onde dá para vender hoje*\n"
+        "1. *Paulo* · Tf · R$ 12 mil\n   → Fechar hoje: cobrar o pagamento ou os dados dos passageiros (Fechamento há 20h)") in t, t
+assert "→ Tratar a objeção e combinar a data de retorno (Negociação há 3 dias · follow-up atrasado)" in t
+assert "→ Confirmar que recebeu e perguntar se atende (Proposta Enviada há 3 dias)" in t
+# monitoramento: uma linha para o time todo, na abertura, do mais atrasado para o menos
+assert ("🔭 *Monitoramento · todo o time* (3): avaliar hoje o voo e o preço de Zeus (nunca avaliado), Juarez (há 19 dias), "
+        "Diego (há 7 dias). Ao avaliar, concluir a tarefa na Volly.") in t and t.count("🔭") == 1
 
 # pos-venda: tipos pelas etiquetas, proximo embarque, bloco em codigo, insercao antes do "Sem dono"
 assert g.tipos_pos_venda(["Urgente", "PV Check-in", "alteração de voo"]) == ["Remarcação", "Check-in"]

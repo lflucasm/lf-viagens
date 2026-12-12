@@ -379,6 +379,18 @@ def followup_da_luna(lead, max_tentativas):
             "quem_agendou": quem, "motivo": motivo[:160]}
 
 
+def dispensa_espera(ultima_in, encerrada_em, lead, agora):
+    """Por que a ultima mensagem do cliente NAO pede resposta (ou None): 'encerrada' = o atendimento foi encerrado
+    depois dela (se o cliente escrever de novo, volta a contar); 'luna' = retorno combinado, a Luna tem contato
+    agendado a pedido do cliente ou de um atendente (se ela mesma decidiu, a pergunta segue aberta)."""
+    if encerrada_em and encerrada_em >= ultima_in:
+        return "encerrada"
+    prox = _ts((lead or {}).get("next_contact_at"))
+    if prox and prox > agora and followup_da_luna(lead, None)["quem_agendou"] != "Luna decidiu":
+        return "luna"
+    return None
+
+
 def metricas_time(msgs_por_conv, nomes):
     """Por quem respondeu: mensagens enviadas e tempo ate responder o cliente
     (do 1o 'in' sem resposta ate o 1o 'out' seguinte). Inclui madrugada -
@@ -468,6 +480,16 @@ def coletar_chat(agora, desde, cards, fone_cliente, pos_venda=None):
         agenda_luna.append(dict(luna[l["conversation_id"]], contato=_completo(ct.get("custom_name") or ct.get("name")),
                                 card=cid[:8] if cid else None))
     agenda_luna.sort(key=lambda x: x["proximo_contato"] or "")
+    lead_de = {l["conversation_id"]: l for l in leads}
+    encerrado = {}  # conversa -> quando o atendimento foi encerrado ("Encerrar atendimento" fecha o protocolo)
+    try:  # falha aqui so volta ao comportamento antigo
+        for pr in vc.protocolos(inicio=(agora - dt.timedelta(days=30)).isoformat()):
+            f = _ts(pr.get("closed_at"))
+            if f and (pr.get("status") or "").lower() == "closed":
+                encerrado[pr["conversation_id"]] = max(f, encerrado.get(pr["conversation_id"], f))
+    except Exception as e:
+        print("aviso: protocolos nao lidos (%s)" % str(e)[:120])
+    dispensadas = defaultdict(int)
 
     sem_card, esperando, conversas_pv = [], [], []
     for c in convs:
@@ -482,6 +504,10 @@ def coletar_chat(agora, desde, cards, fone_cliente, pos_venda=None):
         ultima_pv = reais_pv[-1] if reais_pv else None
         esperando_h = _horas(_ts(ultima_pv["created_at"]), agora) if ultima_pv and ultima_pv.get("direction") == "in" else None
         esperando_h = esperando_h if esperando_h and esperando_h >= 0.5 else None
+        why = esperando_h and dispensa_espera(_ts(ultima_pv["created_at"]), encerrado.get(c["id"]), lead_de.get(c["id"]), agora)
+        if why:
+            dispensadas[why] += 1
+            esperando_h = None
         # pos-venda = etiqueta PV, ou cliente com viagem perto no CRM esperando resposta. Vai so para o bloco do dono,
         # nunca para a fila dos atendentes. Cliente de viagem perto que so conversa (sem esperar) segue o fluxo normal.
         if tipos or (pv_card and esperando_h):
@@ -500,6 +526,10 @@ def coletar_chat(agora, desde, cards, fone_cliente, pos_venda=None):
         ultima = reais[-1] if reais else None
         h = _horas(_ts(ultima["created_at"]), agora) if ultima and ultima.get("direction") == "in" else None
         h = h if h is not None and h >= 0.5 else None
+        why = h and dispensa_espera(_ts(ultima["created_at"]), encerrado.get(c["id"]), lead_de.get(c["id"]), agora)
+        if why:
+            dispensadas[why] += 1
+            h = None
         quem = [_papel(m, nomes) for m in reais if _papel(m, nomes).startswith("EQUIPE") and _papel(m, nomes) != "EQUIPE(ex-membro)"]
         if cid:
             cards[cid]["conversa"] = texto
@@ -507,7 +537,8 @@ def coletar_chat(agora, desde, cards, fone_cliente, pos_venda=None):
                 cards[cid]["cliente"] = nome
             if h:
                 cards[cid]["esperando_h"] = h
-        elif any(_papel(m, nomes) == "CLIENTE" for m in ms):
+        elif any(_papel(m, nomes) == "CLIENTE" for m in ms) and not (
+                encerrado.get(c["id"]) and encerrado[c["id"]] >= _ts(ms[-1]["created_at"])):
             ult = quem[-1][7:-1] if quem else None  # "EQUIPE(Ana)" -> "Ana"; so atendente vira dono
             sem_card.append({"id": "conv-" + c["id"][:8], "contato": nome, "etiquetas": _tags(c), "conversa": texto,
                              "horas_esperando": h, "dono": _responsavel(ult) if ATENDENTES else None,
@@ -517,6 +548,7 @@ def coletar_chat(agora, desde, cards, fone_cliente, pos_venda=None):
                               "ultimo_do_time": quem[-1] if quem else None,
                               "luna_retoma_em": (luna.get(c["id"]) or {}).get("proximo_contato")})
     esperando.sort(key=lambda x: -x["horas_esperando"])
+    print("chat: espera dispensada - %d encerrada(s), %d com retorno agendado" % (dispensadas["encerrada"], dispensadas["luna"]))
     historico_antigo(vc, agora, cards, fone_cliente, nomes)
     return sem_card, esperando, metricas_time(msgs, nomes), agenda_luna, len(enviados), conversas_pv
 
@@ -910,8 +942,9 @@ def _placar(mov, cards, desde):
     v = _reais(sum(float(x.get("valor") or 0) for x in apr))
     return " · ".join(x for x in (
         "%d aprovado%s%s" % (len(apr), "" if len(apr) == 1 else "s", " (%s)" % v if v else "") if apr else "",
-        "1 card novo" if len(mov.get("cards_novos") or []) == 1 else
-        "%d cards novos" % len(mov["cards_novos"]) if mov.get("cards_novos") else "",
+        ("1 card novo" if len(mov.get("cards_novos") or []) == 1 else "%d cards novos" % len(mov["cards_novos"]))
+        + (" (%s)" % ", ".join(_nome(x["cliente"]) for x in mov["cards_novos"][:3]) if all(x.get("cliente") for x in mov["cards_novos"]) else "")
+        if mov.get("cards_novos") else "",
         "%d andaram de etapa" % andou if andou > 1 else "1 andou de etapa" if andou else "",
         "%d perdido%s" % (len(mov["perdidos"]), "" if len(mov["perdidos"]) == 1 else "s") if mov.get("perdidos") else "") if x)
 
@@ -922,14 +955,53 @@ def _andou(c, desde):
     return bool(desde and h is not None and c.get("coluna") != "Aguardando Atendimento" and h < desde)
 
 
+# Etapa -> tarefa do consultor (as da secao "A etapa certa do card" do playbook): a checagem nao usa IA
+TAREFA_ETAPA = {"Fechamento": "fechar hoje: cobrar o pagamento ou os dados dos passageiros",
+                "Emissão": "emitir e mandar o bilhete",
+                "Negociação": "tratar a objeção e combinar a data de retorno",
+                "Proposta Enviada": "confirmar que recebeu e perguntar se atende",
+                "Follow-up · Sem resposta": "fazer um toque pessoal: pergunta curta, áudio ou ligação",
+                "Em Cotação": "enviar a cotação"}
+ORDEM_ETAPA = {"Fechamento": 0, "Emissão": 0, "Negociação": 1, "Proposta Enviada": 2, "Follow-up · Sem resposta": 3, "Em Cotação": 4}
+
+
+def vender_hoje(cards):
+    """Cards do Funil Comercial em que ainda da para vender hoje, sem IA: Fechamento e Emissao sempre; Negociacao e
+    Proposta Enviada parados ha 1 dia ou mais; qualquer etapa com tarefa e follow-up de hoje ou atrasado. Fora: retorno
+    combinado (a Luna agendou a pedido do cliente ou de atendente: ninguem fala antes). Fechamento primeiro, depois valor."""
+    saida = []
+    for c in cards.values():
+        if c.get("funil", "Funil Comercial") != "Funil Comercial" or c["coluna"] not in TAREFA_ETAPA:
+            continue
+        luna = c.get("followup_da_luna") or {}
+        if luna and luna.get("quem_agendou") != "Luna decidiu":
+            continue
+        venc = (c.get("followup") or "").startswith(("hoje", "atrasado"))
+        if c["coluna"] in ("Fechamento", "Emissão") or venc or (
+                c["coluna"] in ("Negociação", "Proposta Enviada") and (c.get("dias_na_coluna") or 0) >= 1):
+            saida.append(c)
+    return sorted(saida, key=lambda c: (ORDEM_ETAPA[c["coluna"]], -float(c.get("valor") or 0)))
+
+
+def _parado(c):
+    d, h = c.get("dias_na_coluna"), c.get("horas_na_coluna")
+    return "há %d dia%s" % (d, "" if d == 1 else "s") if d else "há %dh" % h if h is not None else ""
+
+
+def _luna_hoje(agenda_luna, agora):
+    """Follow-ups da Luna ainda por vir hoje (proximo_contato 'dd/mm HH:MM')."""
+    local = agora.astimezone(BRT).strftime("%d/%m %H:%M")
+    return sum(x.get("proximo_contato", "")[:5] == local[:5] and x["proximo_contato"] >= local for x in agenda_luna or [] if x.get("proximo_contato"))
+
+
 def checagem(cards, esperando, conversas_pv=(), turno="meio", quentes=(), agora=None, mov=None, em_jogo=None,
-             monitorar=(), desde_h=None):
-    """Checagem das 13h (meio) e das 17h (tarde), sem IA: um ponto de controle do bom dia. Abertura com o placar
-    desde a manha e as pendencias; por atendente: cliente esperando ha 3h+ e cotacao nova parada ha 2h+ (so ate 48h;
-    acima disso e follow-up, vai no briefing), quentes da manha que nao andaram (com a acao que a IA deu as 8h) e
-    o que andou. Dono: responsavel do card; sem card, quem falou por ultimo se for atendente; senao 'Sem dono'.
-    `desde_h`: horas desde o bom dia (card com menos horas na coluna andou). Devolve [abertura, 1 mensagem por
-    pessoa..., pos-venda] ou None se nao ha nada pendente."""
+             monitorar=(), desde_h=None, agenda_luna=()):
+    """Checagem das 13h (meio) e das 17h (tarde), sem IA, numa mensagem so (+ pos-venda do dono). Abertura: dinheiro em
+    aberto, o que da para vender hoje e o placar desde o bom dia. Por atendente: cards para vender hoje (Fechamento,
+    Negociacao, Proposta parada...), cliente esperando ha 3h+ e cotacao nova parada ha 2h+ (so ate 48h; acima e
+    follow-up, vai no briefing), quentes da manha que nao andaram, monitoramento do time todo e o que andou. Card sem
+    responsavel vai para o bloco "Sem dono", que marca os atendentes. `desde_h`: horas desde o bom
+    dia. Devolve [mensagem, pos-venda] ou None se nao ha nada pendente."""
     por_id = {c["id"]: c for c in cards.values()}
     itens, vistos = defaultdict(list), set()
 
@@ -957,27 +1029,43 @@ def checagem(cards, esperando, conversas_pv=(), turno="meio", quentes=(), agora=
     for q in quentes:
         if q.get("parado", True):
             hot[dono(q.get("dono"))].append(q)
+    pipe = defaultdict(list)  # vender hoje; o cliente pode aparecer tambem em "esperando" ou nos quentes
+    for c in vender_hoje(cards):
+        pipe[dono(c.get("responsavel"))].append(c)
     pv = [c for c in conversas_pv if (c.get("horas_esperando") or 0) >= PV_ESPERA_MEIO_H]
-    if not itens and not hot and not pv:
+    if not itens and not hot and not pipe and not pv:
         return None
+
+    time_ = [a for a in ATENDENTES if a.lower() not in EX_EQUIPE]
 
     tarde = turno == "tarde"
     n_esp = sum(it[3] == "cliente esperando" for ls in itens.values() for it in ls)
     n_cot = sum(it[3] == "cotação nova parada" for ls in itens.values() for it in ls)
     n_hot = sum(len(v) for v in hot.values())
+    n_pipe = sum(len(v) for v in pipe.values())
     resumo = [x for x in ("%d esperando resposta" % n_esp if n_esp else "", "%d cotação nova parada" % n_cot if n_cot else "",
+                          "%d para vender hoje" % n_pipe if n_pipe else "",
                           "%d quente%s da manhã sem avanço" % (n_hot, "" if n_hot == 1 else "s") if n_hot else "") if x]
     abertura = ["%s *Checagem %s*%s" % ("⏳" if tarde else "⏰", "17h" if tarde else "13h", " · " + _dia(agora) if agora else "")]
+    aberto = sum(float(c.get("valor") or 0) for c in cards.values() if c.get("funil", "Funil Comercial") == "Funil Comercial")
+    hoje_r = sum(float(c.get("valor") or 0) for ls in pipe.values() for c in ls)
+    dinheiro = [x for x in (_reais(aberto) + " em aberto no funil" if _reais(aberto) else "",
+                            _reais(hoje_r) + " para vender hoje" if _reais(hoje_r) else "") if x]
+    if dinheiro:
+        abertura.append("💰 *Em jogo*: " + " · ".join(dinheiro))
     placar = _placar(mov, cards, desde_h)
     if placar:
         abertura.append("📊 *Desde o bom dia*: " + placar)
     if resumo:
         abertura.append("⏳ *Pendências agora*: " + " · ".join(resumo))
-    abertura += linha_monitoramento(monitorar)
-    abertura += ["", "Última janela do dia: zere quem espera e dê o último toque nos quentes antes de encerrar." if tarde
-                 else "Responda do mais antigo para o mais novo: cliente esperando é venda esfriando."]
+    n_luna = _luna_hoje(agenda_luna, agora) if agora else 0
+    if n_luna:
+        abertura.append("🤖 *Luna* ainda faz %d follow-up%s hoje: não repita o toque dela." % (n_luna, "" if n_luna == 1 else "s"))
+    abertura += linha_monitoramento(monitorar)  # todo o time avalia: sem dono por cliente
+    abertura += ["", "Última janela do dia: zere quem espera, dê o último toque nos quentes (a Luna só vai até 19h30) e "
+                     "deixe o que não fechar com data de retorno no CRM." if tarde
+                 else "Ordem: fechar > responder quem espera > negociação e proposta > monitoramento."]
 
-    time_ = [a for a in ATENDENTES if a.lower() not in EX_EQUIPE]
     em_jogo = em_jogo or {}
     andou = defaultdict(list)  # reconhecimento: o que cada um fez andar desde o bom dia
     for x in (mov or {}).get("aprovados") or []:
@@ -985,10 +1073,20 @@ def checagem(cards, esperando, conversas_pv=(), turno="meio", quentes=(), agora=
     for c in cards.values():
         if _andou(c, desde_h):
             andou[dono(c.get("responsavel"))].append("%s (%s)" % (_nome(c["cliente"]), c["coluna"]))
-    msgs = ["\n".join(abertura)]
-    pessoas = sorted(set(itens) | set(hot) | {p for p in time_ if p in andou or em_jogo.get(p)},
-                     key=lambda p: (p is None, -len(itens[p]) - len(hot[p])))
+
+    def pessoas_com_algo(p):
+        return itens[p] or hot[p] or pipe[p]
+
+    blocos, em_dia = [], []
+    pessoas = sorted(set(itens) | set(hot) | set(pipe) | set(time_),
+                     key=lambda p: (p is None, -len(itens[p]) - len(hot[p]) - len(pipe[p])))
     for pessoa in pessoas:
+        if pessoa and not pessoas_com_algo(pessoa):
+            extra = "; ".join(x for x in ("%s em jogo" % _reais(em_jogo.get(pessoa)) if _reais(em_jogo.get(pessoa)) else "",
+                                          "andou: " + ", ".join(andou[pessoa][:4]) if andou[pessoa] else "") if x)
+            if extra:
+                em_dia.append("%s (%s)" % (_marca(pessoa), extra))
+            continue
         unicos, nomes = [], set()  # o mesmo cliente com 2 cards/conversas aparece 1 vez (a espera mais longa)
         for it in sorted(itens[pessoa], key=lambda x: -x[0]):
             if it[1].lower() not in nomes:
@@ -996,10 +1094,23 @@ def checagem(cards, esperando, conversas_pv=(), turno="meio", quentes=(), agora=
                 unicos.append(it)
         quem = " ".join(_marca(a) for a in time_)
         cab = _marca(pessoa) if pessoa else "🙋 *Sem dono* · %squem assumir responde" % (quem + ", " if quem else "")
-        n_p = len(unicos) + len(hot[pessoa])
-        cab = " · ".join(x for x in (cab, "%d pendência%s" % (n_p, "" if n_p == 1 else "s") if n_p else "tudo em dia",
+        n_p = len(unicos) + len(hot[pessoa]) + len(pipe[pessoa])
+        cab = " · ".join(x for x in (cab, "%d pendência%s" % (n_p, "" if n_p == 1 else "s"),
                                      "%s em jogo" % _reais(em_jogo.get(pessoa)) if pessoa and _reais(em_jogo.get(pessoa)) else "") if x)
         linhas = [cab]
+        if pipe[pessoa]:
+            linhas += ["", "💰 *Onde dá para vender hoje*"]
+            for n, c in enumerate(pipe[pessoa][:TOP_CHECAGEM], 1):
+                fu = c.get("followup") or ""
+                luna = (c.get("followup_da_luna") or {}).get("proximo_contato")
+                linhas += ["%d. %s" % (n, " · ".join(x for x in ("*%s*" % _nome(c["cliente"]), c.get("titulo"), _reais(c.get("valor"))) if x)),
+                           "   → %s (%s)" % (_nome(TAREFA_ETAPA[c["coluna"]]), " · ".join(x for x in (
+                               "%s %s" % (c["coluna"], _parado(c)) if _parado(c) else c["coluna"],
+                               "follow-up atrasado" if fu.startswith("atrasado") else "follow-up hoje" if fu == "hoje" else "",
+                               "Luna retoma %s" % luna if luna else "") if x))]
+            if len(pipe[pessoa]) > TOP_CHECAGEM:
+                linhas.append("📋 *Na fila* (%d): %s" % (len(pipe[pessoa]) - TOP_CHECAGEM, ", ".join(
+                    _nome(c["cliente"]) for c in pipe[pessoa][TOP_CHECAGEM:])))
         acao = "Assumir e responder" if pessoa is None else "Responder agora"
         if unicos:
             linhas += ["", "🔴 *Responder agora*"]
@@ -1022,9 +1133,11 @@ def checagem(cards, esperando, conversas_pv=(), turno="meio", quentes=(), agora=
         if pessoa and andou[pessoa]:
             linhas += ["", "✅ *Andou desde o bom dia*: " + ", ".join(andou[pessoa][:8])
                        + (" e mais %d" % (len(andou[pessoa]) - 8) if len(andou[pessoa]) > 8 else "")]
-        msgs.append("\n".join(linhas))
+        blocos.append("\n".join(linhas))
+    if em_dia:
+        blocos.append("✅ *Sem pendência*: " + " · ".join(em_dia))
     pv_msg = bloco_pos_venda([], pv)
-    return msgs + ([pv_msg] if pv_msg else [])
+    return ["\n\n".join(["\n".join(abertura)] + blocos)] + ([pv_msg] if pv_msg else [])
 
 
 def validar(saida):
@@ -1190,7 +1303,7 @@ def main():
         de_manha = hist and hist[0].get("turno") == "manha" and ultima.astimezone(BRT).date() == local.date()
         msgs = checagem(cards, esperando, conversas_pv, turno, quentes_da_manha(hist, cards, agora), agora,
                         mov if de_manha else None, dados["em_jogo_por_pessoa"], monitorar,
-                        (agora - desde).total_seconds() / 3600 if de_manha else None)
+                        (agora - desde).total_seconds() / 3600 if de_manha else None, agenda_luna)
         if not msgs:
             print("checagem: nada pendente, nada enviado")
             return
