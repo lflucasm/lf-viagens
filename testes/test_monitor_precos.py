@@ -48,17 +48,37 @@ assert gvs.ler_rotulo("Estimativa das emissões de carbono: 180 quilos.") is Non
 lim = {"max_paradas": 1, "max_conexao_horas": 4, "max_duracao_horas": 14}
 assert not mp._cabe(v, lim) and mp._cabe(v, dict(lim, max_conexao_horas=6))   # conexao de 5h25 so passa com 6h
 
-# seats.aero: mais barato por programa respeitando paradas, duracao e assentos; taxa em centavos
+# seats.aero: menos milhas por programa respeitando paradas, duracao e assentos; taxa vem como texto
 import seats_aero
-t = lambda prog, mi, **k: dict({"Source": prog, "Cabin": "economy", "MileageCost": mi, "Stops": 0, "TotalDuration": 180,
-                                "RemainingSeats": 9, "TotalTaxes": 4800, "TaxesCurrency": "BRL",
-                                "FlightNumbers": "G31234", "DepartsAt": "2027-01-24T10:00:00Z"}, **k)
-disp = [{"AvailabilityTrips": [t("smiles", 30000), t("smiles", 20000, Stops=2), t("smiles", 25000, RemainingSeats=1),
-                               t("latam", 19000, TotalDuration=900), t("latam", 22000)]}]
-m = seats_aero.melhores(disp, pax=2, max_paradas=1, max_duracao_min=600)
-assert (m["smiles"]["milhas"], m["smiles"]["taxas"], m["latam"]["milhas"]) == (30000, 48.0, 22000), m
-assert m["smiles"].get("origem") is None
-assert seats_aero.melhores([{"AvailabilityTrips": [t("azul", 9000, OriginAirport="VCP")]}])["azul"]["origem"] == "VCP"
+t = lambda prog, mi, **k: dict({"mileage_program": prog, "miles_price": mi, "stops": 0, "duration_minutes": 180,
+                                "remaining_seats": 9, "taxes": "R$48.00 BRL", "flights": "G31234", "origin": "GRU",
+                                "destination": "LIS", "departs_at": "2027-01-24 10:00", "minutes_old": 130}, **k)
+voos = [t("smiles", 30000), t("smiles", 20000, stops=2), t("smiles", 25000, remaining_seats=1),
+        t("latam", 19000, duration_minutes=900), t("latam", 22000)]
+m = seats_aero.melhores(voos, pax=2, max_paradas=1, max_duracao_min=600)
+assert (m["smiles"]["milhas"], m["smiles"]["taxa"], m["latam"]["milhas"]) == (30000, 48.0, 22000), m
+assert (m["smiles"]["hora"], m["smiles"]["idade_h"]) == ("10:00", 2)
+assert seats_aero._taxa("$1,005.60 USD") == (1005.6, "USD") and seats_aero._taxa(None) == (0.0, "BRL")
+
+# conversao: manda pra rota da extensao e escolhe o programa pelo valor em R$, nao por menos milhas
+def _rota(url, corpo, headers):
+    assert url.endswith("/api/extensao/precificar") and headers["Authorization"] == "Bearer k"
+    mil = {"smiles": 15.0, "latam": 25.0}[corpo["cia"]]
+    return {"voos": [{"chave": v["chave"], "milheiroUsado": mil, "custoRS": v["milhas"] / 1000 * mil + v["taxa"],
+                      "precoComMarkup": v["milhas"] / 1000 * mil + v["taxa"]} for v in corpo["payload"]["voos"]]}
+seats_aero._post = _rota
+volta = seats_aero.melhores([t("smiles", 30000), t("latam", 20000)])
+seats_aero.converter(list(m.values()) + list(volta.values()), "k")
+o = seats_aero.melhor_opcao(m, volta)
+assert (o["programa"], o["milhas"], o["reais"], o["milheiros"]) == ("smiles", 60000, 996.0, [15.0, 15.0]), o
+linha = mp._linha_milhas(o, 2)
+assert "≈ *R$ 996* por pessoa ida e volta (total R$ 1.992 para 2)" in linha and "60.000 milhas smiles" in linha, linha
+sem = seats_aero.melhor_opcao(seats_aero.melhores([t("azul", 9000)]))
+assert sem["reais"] is None and "sem milheiro" in mp._linha_milhas(sem, 1)
+assert "60 dias" in mp._linha_milhas({"fora_do_alcance": True}, 1)
+p = {"janela_ida": {"de": "2099-01-01", "ate": "2099-01-02"}, "janela_volta": {"de": "", "ate": ""}, "origens": [],
+     "destinos": [], "passageiros": 1, "max_paradas": 1, "max_duracao_horas": 8}
+assert mp.buscar_milhas(p, "k") == {"fora_do_alcance": True}
 
 # orcamento: caso real 11/12 - 2 pessoas, ate 5 mil (2500/pessoa), pagante 2134 -> atencao maxima, avisa so 1x
 ach = {"pagante": {"valor": 2134.0, "volta": "2027-02-10", "origem": "Aeroporto Internacional de Brasília", "voo": "LATAM saída 06:00, direto"},

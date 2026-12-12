@@ -7,7 +7,7 @@ Divisao de trabalho (a IA interpreta, o codigo busca, compara e decide o alerta)
                     aeroportos, datas/janela, passageiros, valor cotado por pessoa (o CRM as vezes guarda o
                     total de 2+ pessoas), limite de paradas/conexao (nada de conexao absurda que o cliente nao
                     aceitaria), orcamento, objecao. So chama a IA de novo quando a conversa ou a cotacao mudam.
-  3. buscas      -> tarifa pagante no Google Voos (google_voos.py) e milhas no seats.aero (seats_aero.py).
+  3. buscas      -> tarifa pagante no Google Voos (google_voos.py) e milhas no seats.aero, ja em R$ (seats_aero.py, so nos resumos).
   4. avaliar     -> durante o dia SO manda alerta em 2 casos: queda brusca em relacao ao que cotamos, ou
                     entrou no orcamento do cliente. O resto fica quieto.
   5. resumos     -> 4 por dia (09h30, 13h30, 17h30, 20h30), detalhados: todos os cards, variacao vs cotado e
@@ -240,26 +240,27 @@ def buscar_pagante(gv, p):
             "voo": "%s saída %s, %s" % (melhor["cia"], melhor["saida"], conex)}, True
 
 
-def buscar_milhas(p, chave):
-    """Programa mais barato em milhas por pessoa (ida + volta no MESMO programa)."""
-    hoje = dt.date.today().isoformat()
-    kw = {"pax": p["passageiros"], "max_paradas": p["max_paradas"], "max_duracao_min": p["max_duracao_horas"] * 60}
+def buscar_milhas(p, chave_painel):
+    """Programa mais barato em milhas por pessoa (ida + volta no MESMO programa), ja convertido em R$.
+    Data alem do alcance da busca gratuita volta como {"fora_do_alcance": True}."""
+    hoje = dt.date.today()
+    limite = (hoje + dt.timedelta(days=seats_aero.DIAS_ALCANCE)).isoformat()
     ji, jv = p["janela_ida"], p["janela_volta"]
-    if not ji.get("de") or ji.get("ate", "") < hoje:
-        return None
-    ida = seats_aero.melhores(seats_aero.buscar(p["origens"], p["destinos"], max(ji["de"], hoje), ji["ate"], chave), **kw)
-    volta = None
+    janelas = [(p["origens"], p["destinos"], ji)]
     if jv.get("de"):
-        volta = seats_aero.melhores(seats_aero.buscar(p["destinos"], p["origens"], max(jv["de"], hoje), jv["ate"], chave), **kw)
-    opcoes = []
-    for prog, t in ida.items():
-        if volta is not None and prog not in volta:
-            continue
-        v = (volta or {}).get(prog)
-        opcoes.append({"programa": prog, "milhas": t["milhas"] + (v["milhas"] if v else 0),
-                       "taxas": round(t["taxas"] + (v["taxas"] if v else 0), 2),
-                       "data": t["data"], "origem": t.get("origem"), "voo": " / ".join(x["voo"] for x in (t, v) if x and x.get("voo"))})
-    return min(opcoes, key=lambda o: o["milhas"]) if opcoes else None
+        janelas.append((p["destinos"], p["origens"], jv))
+    if not ji.get("de") or ji.get("ate", "") < hoje.isoformat():
+        return None
+    if any(j["de"] > limite for _, _, j in janelas):
+        return {"fora_do_alcance": True}
+    kw = {"pax": p["passageiros"], "max_paradas": p["max_paradas"], "max_duracao_min": p["max_duracao_horas"] * 60}
+    pernas = [seats_aero.melhores(seats_aero.buscar(o, d, max(j["de"], hoje.isoformat()), min(j["ate"], limite),
+                                                    p["max_paradas"]), **kw) for o, d, j in janelas]
+    try:
+        seats_aero.converter([t for perna in pernas for t in perna.values()], chave_painel)
+    except Exception as erro:
+        print("aviso: conversao em reais falhou (%s)" % type(erro).__name__)
+    return seats_aero.melhor_opcao(pernas[0], pernas[1] if len(pernas) > 1 else None)
 
 
 def _descrever(p):
@@ -365,6 +366,28 @@ def _ontem(e, hoje):
     return None
 
 
+def _linha_milhas(m, pax):
+    if not m:
+        return None
+    if m.get("fora_do_alcance"):
+        return "✈️ *Milhas:* data além dos %d dias que a busca gratuita alcança" % seats_aero.DIAS_ALCANCE
+    trecho = " ida e volta" if m.get("volta") else ""
+    milhas = "%s milhas %s" % (_mil(m["milhas"]), m.get("programa"))
+    if m.get("reais"):
+        valor = "≈ *%s* por pessoa%s%s%s · %s + taxas" % (
+            _rs(m["reais"]), trecho, " (total %s para %d)" % (_rs(m["reais"] * pax), pax) if pax > 1 else "",
+            " · cliente %s" % _rs(m["cliente"]) if (m.get("cliente") or 0) > m["reais"] else "", milhas)
+    else:
+        valor = "%s + taxas por pessoa%s (sem milheiro para converter)" % (milhas, trecho)
+    quando = "%s/%s" % (m["data"][8:10], m["data"][5:7])
+    if m.get("volta"):
+        quando += " a %s/%s" % (m["volta"][8:10], m["volta"][5:7])
+    h = m.get("idade_h") or 0
+    return "✈️ *Milhas hoje:* %s · %s%s%s · fonte seats.aero, dado de %s atrás" % (
+        valor, quando, " · saindo de *%s*" % m["origem"] if m.get("origem") else "",
+        " (%s)" % m["voo"] if m.get("voo") else "", "%d dias" % (h // 24) if h >= 48 else "%dh" % h)
+
+
 def _bloco(c, extra, atendentes):
     """Bloco de um cliente: topicos com emoji + negrito (WhatsApp: *negrito*). `extra` = linhas do tipo de mensagem."""
     f, ach = c["ficha"], c["achado"]
@@ -388,11 +411,9 @@ def _bloco(c, extra, atendentes):
     elif ach.get("monitorar"):
         linhas.append("💵 *Pagante hoje:* %s" % ("nenhum voo dentro do que o cliente aceita" if ach.get("google_ok")
                                                   else "o Google não respondeu nesta checagem"))
-    m = ach.get("milhas")
-    if m and m.get("milhas"):
-        linhas.append("✈️ *Milhas hoje:* %s %s + %s taxas por pessoa%s%s" % (
-            _mil(m["milhas"]), m.get("programa"), _rs(m.get("taxas") or 0),
-            " · saindo de *%s*" % m["origem"] if m.get("origem") else "", " (%s)" % m["voo"] if m.get("voo") else ""))
+    linha = _linha_milhas(ach.get("milhas"), pax)
+    if linha:
+        linhas.append(linha)
     if ach.get("leitura"):
         linhas.append("🧠 *Contexto:* %s" % ach["leitura"])
     return linhas
@@ -437,6 +458,7 @@ def resumo(cartoes, tipo, agora, atendentes=()):
                     _rs(d["primeiro"]), _rs(d["min"]), d["min_hora"], _rs(d["max"]), _rs(d["ultimo"])))
         if ach.get("aviso"):
             extra.append("⚠️ *%s:* %s" % ("Atenção" if tipo == "abertura" else "Segue pendente", ach["aviso"]))
+        extra += [x for x in c.get("frases") or [] if "em milhas" in x]  # milhas so sao buscadas nos resumos
         linhas += _bloco(c, [x for x in extra if x], atendentes)
     return "\n".join(linhas)
 
@@ -462,10 +484,10 @@ def rodar(plano=False, agora=None, forcar=None):
         print("aviso: sem estado (%s) - plano segue como 1a checagem" % e)
         estado = {}
     fichas = contexto(agora)
-    chave = seats_aero.chave()
     alertas, cartoes, mexidos = [], [], []
     diario = estado.setdefault("_diario", {})  # dia em que a abertura / o fechamento ja foram enviados
     hoje, hora = agora.date().isoformat(), agora.strftime("%H:%M")
+    tipo = resumo_devido(diario, agora) if forcar is None else forcar
     with GoogleVoos() as gv:
         for f in fichas:
             cid = f["card"]
@@ -490,14 +512,14 @@ def rodar(plano=False, agora=None, forcar=None):
                     achado["pagante"], achado["google_ok"] = buscar_pagante(gv, p)
                 except Exception as erro:
                     print("card %s: Google falhou (%s)" % (cid, type(erro).__name__))
-                if chave:
+                if tipo:  # milhas so nos 4 resumos: o dado do seats.aero e cache e nao muda a cada 30 min
                     try:
-                        achado["milhas"] = buscar_milhas(p, chave)
+                        achado["milhas"] = buscar_milhas(p, config.supabase_web_service_key)
                     except Exception as erro:
                         print("card %s: seats.aero falhou (%s)" % (cid, type(erro).__name__))
             hist = e["historico"]
             frases = avaliar(achado, f, e)
-            cartoes.append({"ficha": f, "achado": achado, "e": e})
+            cartoes.append({"ficha": f, "achado": achado, "e": e, "frases": frases})
             if frases:
                 alertas.append({"ficha": f, "achado": achado, "frases": frases})
             _atualizar_dia(e, hoje, hora, (achado["pagante"] or {}).get("valor"))
@@ -506,13 +528,11 @@ def rodar(plano=False, agora=None, forcar=None):
                          "no_orcamento": no_orcamento(achado)})
             del hist[:-HISTORICO]
             mexidos.append(cid)
-    # so numeros passam no log do repo publico (sitecustomize): cards checados, com pagante, com milhas
+    # so numeros passam no log do repo publico (sitecustomize): cards, com pagante, com milhas, com milhas em R$
     for n in (len(fichas), sum(1 for c in mexidos if estado[c]["historico"][-1]["pagante"]),
-              sum(1 for c in mexidos if estado[c]["historico"][-1]["milhas"])):
+              sum(1 for c in mexidos if (estado[c]["historico"][-1]["milhas"] or {}).get("milhas")),
+              sum(1 for c in mexidos if (estado[c]["historico"][-1]["milhas"] or {}).get("reais"))):
         print(n)
-    if not chave:
-        print("aviso: sem SEATS_AERO_API_KEY - rodada so com tarifa pagante")
-    tipo = resumo_devido(diario, agora) if forcar is None else forcar
     if tipo:  # o resumo ja traz tudo o que um alerta traria: sai so ele
         texto = resumo(cartoes, tipo, agora, ga.ATENDENTES)
     else:

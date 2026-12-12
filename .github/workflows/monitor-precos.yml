@@ -61,7 +61,7 @@ jobs:
           GESTOR_EX_EQUIPE: ${{ secrets.GESTOR_EX_EQUIPE }}
           GESTOR_WHATSAPP: ${{ secrets.GESTOR_WHATSAPP }}
           GESTOR_ATENDENTES: ${{ secrets.GESTOR_ATENDENTES }}
-          SEATS_AERO_API_KEY: ${{ secrets.SEATS_AERO_API_KEY }}  # vazio = so tarifa pagante
+          PAINEL_WEB_URL: https://lf-viagens-admin.vercel.app  # converte milhas em R$ (mesma conta da extensao)
           OPENWA_URL: ${{ secrets.OPENWA_URL }}
           OPENWA_SESSION_ID: ${{ secrets.OPENWA_SESSION_ID }}
           OPENWA_API_KEY: ${{ secrets.OPENWA_API_KEY }}
