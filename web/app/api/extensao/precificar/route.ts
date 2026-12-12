@@ -16,10 +16,11 @@ import {
   type Faixas,
 } from "../_precos";
 import { PARSERS_RESULTADOS, type VooExtraido } from "../_parsers/resultados";
+import { refSuspeita, referenciasDosVoos } from "../_googleflights";
 
 /**
  * POST /api/extensao/precificar
- * body: { cia: 'latam'|'azul'|'smiles'|'azpm'|'tap'|'iberia'|'aa'|'copa', modo?: 'resultados'|'carrinho',
+ * body: { cia: 'latam'|'azul'|'smiles'|'azpm'|'tap'|'iberia'|'aa'|'copa'|'aireuropa', modo?: 'resultados'|'carrinho',
  *         payload: <json cru da cia>, window?: '24h'|'7d'|'30d' }
  *
  * Parseia o payload da cia, resolve o R$/milheiro (override → faixa → média
@@ -71,13 +72,17 @@ export async function POST(req: Request) {
   // mercado fino (ex.: Azul/TudoAzul) pode não ter oferta nenhuma nas últimas
   // 24h e ainda assim ter preço confiável na semana.
   const janelasNecessarias = CASCATA_JANELAS.slice(Math.max(0, CASCATA_JANELAS.indexOf(janela)));
-  const [entradas, config] = await Promise.all([
+  const [entradas, config, refGoogle] = await Promise.all([
     Promise.all(
       janelasNecessarias.map(
         async (j): Promise<[Janela, { faixas: Faixas | null; stale: boolean }]> => [j, await buscarFaixas(j)],
       ),
     ),
     lerConfig(supabase),
+    // Google: referência dos voos sem tarifa da cia (Azul doméstica) e dupla
+    // validação dos que têm. Com tarifa da cia o Google só confere, então espera
+    // pouco (3 s) pra não atrasar o chip; nunca derruba a precificação.
+    referenciasDosVoos(voos, voos.some((v) => !v.precoDinheiro) ? 8000 : 3000).catch(() => new Map<string, number>()),
   ]);
   const faixasPorJanela: FaixasPorJanela = Object.fromEntries(entradas);
   const stale = entradas[0]?.[1].stale ?? true;
@@ -115,6 +120,12 @@ export async function POST(req: Request) {
       janelaMilheiro: janelaUsada,
       custoRS,
       precoComMarkup,
+      // Tarifa em dinheiro da PRÓPRIA cia (R$, 1 adulto, econômica) — vem na resposta da busca.
+      refCia: v.precoDinheiro ?? null,
+      // Menor tarifa que o Google Flights achou (pode ser de agência). Aparece no card só quando a cia não mandou a dela.
+      refGoogle: refGoogle.get(v.chave) ?? null,
+      // Google acima da cia: o valor da cia provavelmente está sem alguma taxa.
+      refSuspeita: refSuspeita(v.precoDinheiro, refGoogle.get(v.chave)),
       milhasTitular: v.milhasTitular ?? null,
       milheiroTitular: titular,
       custoTitular,

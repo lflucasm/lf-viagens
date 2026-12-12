@@ -12,29 +12,21 @@ function obterTema(): Tema {
   return v === "light" || v === "dark" ? v : null;
 }
 
-const ESCURO_SISTEMA = "(prefers-color-scheme: dark)";
-
-/** Escuro agora: escolha salva ou, sem ela, o tema do sistema. */
+/** Escuro agora: o padrão é o "Noite a bordo"; claro só por escolha salva. */
 function obterEscuro(): boolean {
-  const tema = obterTema();
-  return tema === "dark" || (tema === null && window.matchMedia(ESCURO_SISTEMA).matches);
+  return obterTema() !== "light";
 }
 
-// O servidor não sabe o tema do sistema. Ler matchMedia direto no render
-// fazia o navegador hidratar com sol e o servidor mandar lua (React #418 em
-// toda página com o sistema no escuro, 19/11/2026); assim a hidratação usa
-// este valor e só depois troca.
+// O servidor não lê o localStorage: renderiza no padrão (escuro) e a
+// hidratação troca para o claro só se a pessoa escolheu.
 function obterEscuroServidor(): boolean {
-  return false;
+  return true;
 }
 
 function inscrever(ouvir: () => void) {
   ouvintes.add(ouvir);
-  const sistema = window.matchMedia(ESCURO_SISTEMA);
-  sistema.addEventListener("change", ouvir);
   return () => {
     ouvintes.delete(ouvir);
-    sistema.removeEventListener("change", ouvir);
   };
 }
 
@@ -51,9 +43,9 @@ function definirTema(tema: Tema) {
 }
 
 /**
- * Claro/escuro. Sem escolha salva, segue o tema do sistema operacional (a
- * media query em globals.css já cuida disso sem JS nenhum) — o botão só
- * entra quando alguém quer forçar um lado. `useSyncExternalStore` lê o
+ * Claro/escuro. Sem escolha salva, é o escuro "Noite a bordo" (globals.css já
+ * cuida disso sem JS nenhum) — o botão só entra quando alguém quer o claro.
+ * `useSyncExternalStore` lê o
  * localStorage (estado fora do React) sem o efeito clássico de "montei,
  * agora sim posso ler" — o script em layout.tsx já aplicou essa mesma
  * escolha antes da 1ª pintura, pra não piscar no tema errado ao recarregar.

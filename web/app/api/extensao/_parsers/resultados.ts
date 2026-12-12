@@ -25,6 +25,12 @@ export interface VooExtraido {
    */
   milhasTitular?: number;
   taxa: number; // BRL
+  /**
+   * Menor tarifa em DINHEIRO (R$, 1 adulto, econômica) que a própria cia mostra
+   * pra esse voo — referência pra comparar com o custo em milhas. Ausente = a
+   * cia não manda tarifa em dinheiro nessa resposta (Azul doméstica).
+   */
+  precoDinheiro?: number;
   /** Só no modo carrinho: moeda em que a cia mostra a taxa (ausente = BRL). */
   moeda?: string;
   escalas: number;
@@ -86,6 +92,15 @@ function parseLatam(payload: unknown): VooExtraido[] {
       .filter((b) => b.milhas > 0)
       .sort((a, b) => a.milhas - b.milhas);
 
+    // Tarifa em dinheiro: `priceWithOutTax` (BRL, sem taxa) da marca mais barata
+    // da econômica + a taxa. Só confirmado nas fixtures de 2026-08-30 — conferir
+    // ao vivo contra o preço em dinheiro do site da LATAM.
+    const dinheiro = arr(s.brands)
+      .map((b) => rec(b))
+      .filter((b) => rec(b.cabin).id === "Y" && rec(b.priceWithOutTax).currency === "BRL" && num(rec(b.priceWithOutTax).amount) > 0)
+      .map((b) => Math.round((num(rec(b.priceWithOutTax).amount) + num(rec(b.taxes).amount)) * 100) / 100)
+      .sort((a, b) => a - b)[0];
+
     const escolhido = brandsPts[0];
     const milhas = escolhido ? escolhido.milhas : num(rec(s.lowestPrice).amount);
     const taxa = escolhido ? escolhido.taxa : num(rec(rec(arr(s.brands)[0]).taxes).amount);
@@ -100,6 +115,7 @@ function parseLatam(payload: unknown): VooExtraido[] {
       taxa,
       escalas: num(s.stopOvers),
     });
+    if (v && dinheiro) v.precoDinheiro = dinheiro;
     if (v) out.push(v);
   }
   return out;
@@ -121,6 +137,13 @@ function parseAzpm(payload: unknown): VooExtraido[] {
       taxa: num(rec(rec(rec(arr(f.recommendations)[0]).fee).total).value),
       escalas: num(f.connection),
     });
+    // `prices[]` = tarifa em dinheiro da própria Azul Pelo Mundo (bate com o Google em <1%).
+    const dinheiro = arr(f.prices)
+      .map((x) => rec(x))
+      .filter((x) => (x.currency === undefined || x.currency === "BRL") && str(x.category).toUpperCase() === "ECONOMY" && num(x.value) > 0)
+      .map((x) => num(x.value))
+      .sort((a, b) => a - b)[0];
+    if (v && dinheiro) v.precoDinheiro = dinheiro;
     if (v) out.push(v);
   }
   return out;
@@ -151,6 +174,10 @@ function parseSmiles(payload: unknown): VooExtraido[] {
         taxa: num(rec(fare.g3).costTax),
         escalas: num(f.stops),
       });
+      // Tarifa MONEY = o que a cia aérea (G3/etc.) cobra em dinheiro. `money` vem SEM a taxa
+      // de embarque; o site soma `costTax` (confirmado ao vivo na GOL: 2.246,90 + 62,14 = 2.309,04).
+      const dinheiro = fares.find((x) => x.type === "MONEY" && num(x.money) > 0);
+      if (v && dinheiro) v.precoDinheiro = Math.round((num(dinheiro.money) + (num(rec(dinheiro.g3).costTax) || v.taxa)) * 100) / 100;
       if (v) out.push(v);
     }
   }
@@ -204,7 +231,7 @@ function parseAzul(payload: unknown): VooExtraido[] {
   return out;
 }
 
-// tap/iberia/aa/copa não têm parser: a extensão lê milhas + taxa da tela e
+// tap/iberia/aa/copa/aireuropa não têm parser: a extensão lê milhas + taxa da tela e
 // manda no modo carrinho.
 const semParser = (): VooExtraido[] => [];
 
@@ -217,4 +244,5 @@ export const PARSERS_RESULTADOS: Record<Cia, (payload: unknown) => VooExtraido[]
   iberia: semParser,
   aa: semParser,
   copa: semParser,
+  aireuropa: semParser,
 };

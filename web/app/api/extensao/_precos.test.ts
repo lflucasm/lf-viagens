@@ -179,6 +179,13 @@ test("internacionais: casam por apelido, sem confundir programas", () => {
   assert.ok(!mesmoPrograma("AZUL/TUDO AZUL", MAPA_CIA_PROGRAMA.azpm));
 });
 
+test("Air Europa: Suma casa pelo apelido, sem pegar outros programas", () => {
+  assert.ok(ehCia("aireuropa"));
+  assert.ok(mesmoPrograma("\u2060SUMA/AIR EUROPA", MAPA_CIA_PROGRAMA.aireuropa));
+  assert.ok(mesmoPrograma("AIR EUROPA", MAPA_CIA_PROGRAMA.aireuropa));
+  assert.ok(!mesmoPrograma("TAP", MAPA_CIA_PROGRAMA.aireuropa));
+});
+
 test("resolverMilheiro: programa internacional pelo apelido (faixa e override)", () => {
   const f: Faixas = {
     ...faixas,

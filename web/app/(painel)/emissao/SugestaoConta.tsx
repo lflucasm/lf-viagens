@@ -20,10 +20,23 @@ const ROTULO: Record<Prioridade, { texto: string; classe: string }> = {
   sem_saldo: { texto: "Sem saldo", classe: "border-red-200 bg-red-50 text-red-700" },
 };
 
-export function SugestaoConta({ contas, hoje, semSaldo }: { contas: ContaEmissao[]; hoje: string; semSaldo: number }) {
-  const [programa, setPrograma] = useState("LATAM Pass");
-  const [milhas, setMilhas] = useState("");
-  const [adultos, setAdultos] = useState("1");
+export type DemandaInicial = { programa?: string; milhas?: number; cpfs?: number };
+
+// `inicial` vem da Central (demanda lida no chat); remonte com `key` para trocar.
+export function SugestaoConta({
+  contas,
+  hoje,
+  semSaldo,
+  inicial,
+}: {
+  contas: ContaEmissao[];
+  hoje: string;
+  semSaldo: number;
+  inicial?: DemandaInicial;
+}) {
+  const [programa, setPrograma] = useState(inicial?.programa ?? "LATAM Pass");
+  const [milhas, setMilhas] = useState(inicial?.milhas ? milhar(inicial.milhas) : "");
+  const [adultos, setAdultos] = useState(String(inicial?.cpfs ?? 1));
   const [criancas, setCriancas] = useState("0");
   const [bebes, setBebes] = useState("0");
   const [busca, setBusca] = useState("");
@@ -57,8 +70,8 @@ export function SugestaoConta({ contas, hoje, semSaldo }: { contas: ContaEmissao
   );
 
   return (
-    <div className="space-y-4">
-      <div className="grid gap-3 rounded-lg border border-gray-200 bg-white/90 p-4 sm:grid-cols-2 lg:grid-cols-6">
+    <div className="@container space-y-4">
+      <div className="grid gap-3 rounded-lg border border-gray-200 bg-white/90 p-4 @md:grid-cols-2 @3xl:grid-cols-6">
         <label className="block text-sm">
           <span className="text-xs text-gray-500">Programa</span>
           <select value={programa} onChange={(e) => setPrograma(e.target.value)} className={INPUT_CLASSE}>
@@ -67,7 +80,7 @@ export function SugestaoConta({ contas, hoje, semSaldo }: { contas: ContaEmissao
             ))}
           </select>
         </label>
-        <label className="block text-sm lg:col-span-2">
+        <label className="block text-sm @3xl:col-span-2">
           <span className="text-xs text-gray-500">Milhas necessárias (total)</span>
           <input
             inputMode="numeric"
@@ -80,7 +93,7 @@ export function SugestaoConta({ contas, hoje, semSaldo }: { contas: ContaEmissao
         {numero("Adultos", adultos, setAdultos)}
         {numero("Crianças", criancas, setCriancas)}
         {numero("Bebês", bebes, setBebes)}
-        <p className="text-xs text-gray-500 sm:col-span-2 lg:col-span-6">
+        <p className="text-xs text-gray-500 @md:col-span-2 @3xl:col-span-6">
           CPFs consumidos: <b className="tabular-nums">{cpfs}</b>. Bebê conta CPF na LATAM; na Smiles também contamos,
           por segurança.
         </p>

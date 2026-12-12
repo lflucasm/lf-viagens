@@ -4,8 +4,8 @@ import type { Database } from "@/lib/database.types";
 type Perfil = Database["public"]["Tables"]["perfis"]["Row"];
 
 type ResultadoAuth =
-  | { erro: Response; perfil?: undefined; supabase?: undefined }
-  | { erro?: undefined; perfil: Perfil; supabase: SupabaseClient<Database> };
+  | { erro: Response; perfil?: undefined; supabase?: undefined; email?: undefined }
+  | { erro?: undefined; perfil: Perfil; supabase: SupabaseClient<Database>; email: string | null };
 
 /**
  * A extensão Chrome não compartilha cookie com o domínio do Vercel — o
@@ -58,5 +58,5 @@ export async function exigirColaboradorPorToken(req: Request): Promise<Resultado
     return { erro: Response.json({ error: "Colaborador inativo ou não encontrado" }, { status: 401 }) };
   }
 
-  return { perfil, supabase };
+  return { perfil, supabase, email: user.email ?? null };
 }

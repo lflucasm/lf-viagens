@@ -35,7 +35,7 @@ export function parseJanela(raw: string | null | undefined): Janela {
 export const CASCATA_JANELAS: readonly Janela[] = ["24h", "7d", "30d"];
 
 // ── Mapa site da cia → nome do programa no felip-ai ─────────────────────────
-export type Cia = "latam" | "azul" | "smiles" | "azpm" | "tap" | "iberia" | "aa" | "copa";
+export type Cia = "latam" | "azul" | "smiles" | "azpm" | "tap" | "iberia" | "aa" | "copa" | "aireuropa";
 
 export const MAPA_CIA_PROGRAMA: Record<Cia, string> = {
   latam: "LATAM",
@@ -46,6 +46,7 @@ export const MAPA_CIA_PROGRAMA: Record<Cia, string> = {
   iberia: "IBERIA",
   aa: "AA",
   copa: "COPA",
+  aireuropa: "AIR EUROPA",
 };
 
 export function ehCia(v: unknown): v is Cia {
@@ -80,6 +81,8 @@ const APELIDOS: Record<string, string[]> = {
   IBERIA: ["IBERIA", "IBERIA PLUS"],
   AA: ["AA", "AADVANTAGE", "AMERICAN", "AMERICAN AIRLINES"],
   COPA: ["COPA", "COPA AIRLINES", "CONNECTMILES"],
+  // Suma = programa de milhas da Air Europa. Grafia no felip-ai não confirmada (vem "SUMA..." c/ word joiner).
+  "AIR EUROPA": ["AIR EUROPA", "AIREUROPA", "SUMA", "AIR EUROPA SUMA"],
 };
 
 /** `nome` (felip-ai ou override salvo) é o programa `programa` do mapa? */

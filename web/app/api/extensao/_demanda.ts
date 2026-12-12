@@ -18,7 +18,7 @@ export const DEMANDA_JSON_SCHEMA = {
     horario_chegada_volta: { type: "string", description: "horário de chegada do voo de volta, HH:MM; vazio se for só ida" },
     tarifa_volta: { type: "string", description: "tarifa do voo de volta em maiúsculas; vazio se for só ida" },
     tarifa: { type: "string", description: "nome da tarifa em maiúsculas (LIGHT, STANDARD, FULL, PREMIUM ECONOMY, CLUBE...), ou vazio" },
-    milhas: { type: "number", description: "milhas por passageiro da opção do print (ida e volta somadas); 0 se não aparecer" },
+    milhas: { type: "number", description: "milhas por passageiro da opção do print (ida e volta somadas); 0 se não aparecer ou se, em ida e volta, só aparecer o valor de um trecho" },
     taxa: { type: "number", description: "valor em reais somado às milhas, por passageiro (ida e volta somadas); 0 se for só milhas ou não aparecer" },
     adultos: { type: "number", description: "adultos da reserva; 0 se o print não disser" },
     criancas: { type: "number", description: "crianças (2 a 11 anos); 0 se não disser" },
@@ -35,19 +35,22 @@ export const DEMANDA_JSON_SCHEMA = {
 
 export const PROMPT_EXTRACAO_DEMANDA = `Você lê o pedido de emissão de passagem aérea com milhas que uma agência parceira manda pelo Telegram: um ou mais prints do app/site da companhia (e às vezes texto solto).
 
+Às vezes o print é do sistema da própria agência (cartão "IDA • GIG → MAO", "Segmento 1 de 1", linhas Voo / Companhia / Saída / Chegada / Classe / Tarifa): leia os mesmos campos dele.
+
 Transcreva só o que está visível. Nunca invente, nunca complete por palpite.
 
 Regras:
-- cia: 'latam' (LATAM Airlines/LATAM Pass), 'smiles' (GOL/Smiles), 'azul' (Azul/TudoAzul), 'tap' (TAP Air Portugal/Miles&Go), 'outra'. Vazio se não der pra saber.
+- cia: 'latam' (LATAM Airlines/LATAM Pass), 'smiles' (GOL/Smiles), 'azul' (Azul/TudoAzul), 'tap' (TAP Air Portugal/Miles&Go), 'outra'. Vazio se não der pra saber. Código de 2 letras da cia (no campo Companhia ou no número do voo) também vale: LA/JJ = latam, G3 = smiles, AD = azul, TP = tap.
+- Voo com conexão (vários segmentos no mesmo sentido): origem e horario_saida do 1º segmento, destino e horario_chegada do último, numero_voo do 1º.
 - origem/destino: código IATA de 3 letras. Se o print mostra o código do aeroporto (CGH, GRU, REC...), use o código do aeroporto do print. Se só mostra a cidade, use o código de cidade (São Paulo = SAO, Rio de Janeiro = RIO, Belo Horizonte = BHZ).
 - data: dd/mm/aaaa. Se o print não mostrar o ano, assuma o próximo ano em que a data ainda não passou a partir de hoje.
 - horario_saida/horario_chegada: HH:MM com dois dígitos (07:10, não 7:10).
 - numero_voo: só se aparecer.
 - tarifa: o nome da cabine/tarifa escolhida (LIGHT, STANDARD, FULL, PREMIUM ECONOMY, CLUBE), em maiúsculas. Se a agência pedir só "tarifa econômica", "mais barata" ou "básica" sem dizer o nome, deixe vazio.
-- Ida e volta: se o print mostra dois trechos (ida A→B e volta B→A, ex.: "Salvador a Rio sex., 22 de jan." e "Rio a Salvador seg., 25 de jan."), origem/destino/data/horários/tarifa são do trecho de ida e data_volta/horario_saida_volta/horario_chegada_volta/tarifa_volta são do trecho de volta. Só ida: deixe os campos _volta vazios.
-- milhas e taxa: da opção que o print mostra como escolhida, POR PASSAGEIRO. Em ida e volta é a soma dos dois trechos (normalmente o total da opção marcada embaixo, ex.: "41.534 milhas + BRL 91,53"). Ex.: "19.890 milhas + R$ 62,14" → milhas = 19890, taxa = 62.14. Se o print mostra o total de vários passageiros, divida pelo número de passageiros. Se aparecem várias opções e nenhuma está marcada, use 0 em ambos.
+- Ida e volta: se o print mostra dois trechos (ida A→B e volta B→A, ex.: "Salvador a Rio sex., 22 de jan." e "Rio a Salvador seg., 25 de jan."), origem/destino/data/horários/tarifa são do trecho de ida e data_volta/horario_saida_volta/horario_chegada_volta/tarifa_volta são do trecho de volta. Só ida: deixe os campos _volta vazios. Ida e volta também chegam em imagens separadas (cartões "IDA • GRU → VDC" e "VOLTA • VDC → GRU", em qualquer ordem, junto com a foto da tabela de passageiros): ida é o trecho de data mais próxima, volta o de data mais distante.
+- milhas e taxa: da opção que o print mostra como escolhida, POR PASSAGEIRO. Em ida e volta é a soma dos dois trechos (normalmente o total da opção marcada embaixo, ex.: "41.534 milhas + BRL 91,53"). Ex.: "19.890 milhas + R$ 62,14" → milhas = 19890, taxa = 62.14. Se o print mostra o total de vários passageiros, divida pelo número de passageiros. Se aparecem várias opções e nenhuma está marcada, use 0 em ambos. Ida e volta em que só um dos trechos mostra o valor (o outro print não tem milhas, ou só aparece o preço da ida): use 0 em ambos — não use o valor de um trecho só como se fosse o total.
 - turbinada: true só se o print ou o texto disser tarifa turbinada ("turbinada", "turbinar", "tarifa turbinada"); na dúvida, false. Quando for turbinada, milhas é o total do print (já com o acréscimo).
-- adultos/criancas/bebes: só o que o print ou o texto disser; senão 0. Se o print mostra só o total (ex.: "5 Passageiros"), adultos = esse total (as idades são conferidas depois pelas datas de nascimento).
+- adultos/criancas/bebes: só o que o print ou o texto disser; senão 0. Tabela de passageiros com coluna TIPO conta uma linha por pessoa: ADT = adulto, CHD = criança, INF = bebê (a mesma pessoa repetida em outro print conta uma vez só). Se o print mostra só o total (ex.: "5 Passageiros"), adultos = esse total (as idades são conferidas depois pelas datas de nascimento).
 - Se o print tiver mais de um voo, use o voo que estiver selecionado/destacado; se nenhum estiver, deixe os campos do voo vazios e explique em observacoes.
 - observacoes: deixe vazio. Só preencha se algo impedir a leitura.`;
 
@@ -127,17 +130,45 @@ export function normalizarData(v: unknown): string {
 
 const CIAS = ["latam", "smiles", "azul", "tap", "outra"] as const;
 
-export function normalizarDemanda(bruta: DemandaBruta): Demanda {
-  const cia = texto(bruta.cia).toLowerCase();
-  const iata = (v: unknown) => (/^[A-Za-z]{3}$/.test(texto(v)) ? texto(v).toUpperCase() : "");
+// Código IATA da cia → cia da demanda: print de sistema de agência mostra só "LA".
+const CIA_POR_CODIGO: Record<string, Demanda["cia"]> = { la: "latam", jj: "latam", g3: "smiles", ad: "azul", tp: "tap" };
+
+const diaDoAno = (d: string) => d.split("/").reverse().join("");
+
+/** Ida é sempre o trecho de data mais próxima: se a IA trocou os cartões, desvira. */
+function idaAntesDaVolta(d: Demanda): Demanda {
+  if (!d.data || !d.data_volta || diaDoAno(d.data_volta) >= diaDoAno(d.data)) return d;
   return {
+    ...d,
+    origem: d.destino,
+    destino: d.origem,
+    data: d.data_volta,
+    horario_saida: d.horario_saida_volta,
+    horario_chegada: d.horario_chegada_volta,
+    tarifa: d.tarifa_volta,
+    // O número lido era do voo que virou volta: sem ele a busca acha a ida pelo horário.
+    numero_voo: "",
+    data_volta: d.data,
+    horario_saida_volta: d.horario_saida,
+    horario_chegada_volta: d.horario_chegada,
+    tarifa_volta: d.tarifa,
+  };
+}
+
+export function normalizarDemanda(bruta: DemandaBruta): Demanda {
+  const numeroVoo = texto(bruta.numero_voo).replace(/\s+/g, "").toUpperCase();
+  const codigo = texto(bruta.cia).toLowerCase();
+  const conhecida = codigo !== "outra" && (CIAS as readonly string[]).includes(codigo);
+  const cia = CIA_POR_CODIGO[codigo] || (conhecida ? codigo : CIA_POR_CODIGO[numeroVoo.slice(0, 2).toLowerCase()] || codigo);
+  const iata = (v: unknown) => (/^[A-Za-z]{3}$/.test(texto(v)) ? texto(v).toUpperCase() : "");
+  return idaAntesDaVolta({
     cia: (CIAS as readonly string[]).includes(cia) ? (cia as Demanda["cia"]) : "",
     origem: iata(bruta.origem),
     destino: iata(bruta.destino),
     data: normalizarData(bruta.data),
     horario_saida: normalizarHorario(bruta.horario_saida),
     horario_chegada: normalizarHorario(bruta.horario_chegada),
-    numero_voo: texto(bruta.numero_voo).replace(/\s+/g, "").toUpperCase(),
+    numero_voo: numeroVoo,
     data_volta: normalizarData(bruta.data_volta),
     horario_saida_volta: normalizarHorario(bruta.horario_saida_volta),
     horario_chegada_volta: normalizarHorario(bruta.horario_chegada_volta),
@@ -150,7 +181,7 @@ export function normalizarDemanda(bruta: DemandaBruta): Demanda {
     bebes: inteiro(bruta.bebes),
     turbinada: bruta.turbinada === true,
     observacoes: texto(bruta.observacoes),
-  };
+  });
 }
 
 /**

@@ -51,6 +51,9 @@ export default async function LayoutPainel({ children }: { children: React.React
                 <LinkNav href="/usuarios">
                   Usuários
                 </LinkNav>
+                <LinkNav href="/central">
+                  Central
+                </LinkNav>
               </>
             )}
           </nav>

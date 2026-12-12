@@ -23,7 +23,7 @@ const BASE =
 
 const VARIANTES: Record<Variante, string> = {
   marca: "bg-gold-500 text-navy-950 shadow-sm shadow-gold-600/20 hover:bg-gold-400 active:bg-gold-600",
-  principal: "bg-gray-900 text-white hover:bg-gray-700 active:bg-gray-800",
+  principal: "bg-botao text-botao-texto hover:bg-botao-hover active:bg-botao",
   contorno: "border border-gray-300 bg-white text-gray-800 hover:border-gray-400 hover:bg-gray-50 active:bg-gray-100",
   discreto: "text-gray-500 hover:bg-gray-100 hover:text-gray-900 active:bg-gray-200",
 };

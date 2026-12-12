@@ -1,6 +1,7 @@
 import { exigirColaboradorPorToken } from "../_auth";
-import { acertarPassageiros, camposQueFaltam, datasDeNascimento, DEMANDA_JSON_SCHEMA, normalizarDemanda, PROMPT_EXTRACAO_DEMANDA } from "../_demanda";
-import { getOpenAI, lerDocumentosDasFotos, modeloDaRota, pareceDocumento } from "../_openai";
+import { acertarPassageiros, camposQueFaltam, datasDeNascimento } from "../_demanda";
+import { extrairDemanda } from "../_lerDemanda";
+import { lerDocumentosDasFotos, pareceDocumento } from "../_openai";
 
 // Leitura de print por visão é lenta — o padrão de 10s do Vercel derruba a
 // função antes de o modelo responder.
@@ -23,34 +24,14 @@ export async function POST(req: Request) {
   const datasDoTexto = datasDeNascimento(textos);
   const lerFotos = !datasDoTexto.length && imagens.length > 0;
 
-  const openai = getOpenAI();
-  const [completion, dasFotos] = await Promise.all([openai.chat.completions.create({
-    model: modeloDaRota("extract-demanda"),
-    temperature: 0,
-    messages: [
-      { role: "system", content: `${PROMPT_EXTRACAO_DEMANDA}\n\nData de hoje: ${new Date().toLocaleDateString("pt-BR", { timeZone: "America/Sao_Paulo" })}` },
-      {
-        role: "user",
-        content: [
-          { type: "text", text: textos.length ? `Mensagens da agência:\n\n${textos.join("\n\n")}` : "A agência mandou só o(s) print(s) a seguir." },
-          ...imagens.map((b64) => ({
-            type: "image_url" as const,
-            image_url: { url: b64.startsWith("data:") ? b64 : `data:image/jpeg;base64,${b64}` },
-          })),
-        ],
-      },
-    ],
-    response_format: {
-      type: "json_schema",
-      json_schema: { name: "demanda_emissao", schema: DEMANDA_JSON_SCHEMA, strict: true },
-    },
-  }), lerFotos ? lerDocumentosDasFotos(imagens).catch(() => null) : null]);
+  const [demandaLida, dasFotos] = await Promise.all([
+    extrairDemanda(imagens, textos),
+    lerFotos ? lerDocumentosDasFotos(imagens).catch(() => null) : null,
+  ]);
+  if (!demandaLida) return Response.json({ error: "IA não retornou resultado" }, { status: 502 });
 
-  const raw = completion.choices[0]?.message?.content;
-  if (!raw) return Response.json({ error: "IA não retornou resultado" }, { status: 502 });
-
-  const passageirosDasFotos = dasFotos ? dasFotos.filter(pareceDocumento) : null;
+  const passageirosDasFotos = dasFotos ? dasFotos.passageiros.filter(pareceDocumento) : null;
   const datas = datasDoTexto.length ? datasDoTexto : (passageirosDasFotos ?? []).map((p) => String(p.data_nascimento));
-  const demanda = acertarPassageiros(normalizarDemanda(JSON.parse(raw)), datas);
-  return Response.json({ demanda, faltam: camposQueFaltam(demanda), passageirosDasFotos });
+  const demanda = acertarPassageiros(demandaLida, datas);
+  return Response.json({ demanda, faltam: camposQueFaltam(demanda), passageirosDasFotos, avisosDasFotos: dasFotos?.avisos ?? [] });
 }

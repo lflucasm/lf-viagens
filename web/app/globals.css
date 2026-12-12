@@ -58,6 +58,11 @@
   --color-atencao: #a16207;
   --color-perigo: #b91c1c;
 
+  /* Botão `principal` (components/botao.ts): navy no claro, marinho claro no escuro. */
+  --color-botao: #1b2634;
+  --color-botao-hover: #384656;
+  --color-botao-texto: #ffffff;
+
   --font-display: "Fraunces", ui-serif, Georgia, serif;
 }
 
@@ -67,78 +72,34 @@
 }
 
 /*
- * Modo escuro: inverte a rampa `gray-*` (o que era quase-branco vira
- * quase-preto e vice-versa) e o "branco" dos cards por uma superfície navy
- * translúcida — como todo texto/borda/card do app já é expresso em
- * `gray-*`/`white`, essa troca sozinha já escurece o app inteiro sem tocar
- * em nenhuma página. `--color-canvas` é o fundo da página (por trás dos
- * cards) — não reaproveita `cream-*` porque esse token também serve de
- * texto em cima do cabeçalho navy, que continua escuro nos dois temas; virar
- * preto ali apagaria o texto do cabeçalho.
+ * "Noite a bordo" (09/12/2026): o escuro da Central virou o visual padrão do
+ * painel inteiro — marinho fundo, superfícies como as colunas do Telegram
+ * noturno e dourado só no que é estado. Inverte a rampa `gray-*` e o "branco"
+ * dos cards; como todo texto/borda/card do app é `gray-*`/`white`, essa troca
+ * sozinha escurece o site sem tocar em página nenhuma. Os valores são os mesmos
+ * da Central (app/(painel)/central/central.css), pra as duas telas serem uma.
  *
- * Duas portas pro escuro: segue o tema do sistema operacional por padrão
- * (media query), e o botão de alternar (ThemeToggle) grava a escolha
- * explícita em `data-theme`, que sempre vence.
+ * O claro continua existindo, mas só por escolha explícita no botão de tema
+ * (ThemeToggle grava `data-theme="light"`); sem escolha, é sempre escuro.
  */
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) {
-    --color-gray-50: #0f1620;
-    --color-gray-100: #1b2634;
-    --color-gray-200: #2a3a4c;
-    --color-gray-300: #3f5164;
-    --color-gray-400: #62748a;
-    --color-gray-500: #8395a8;
-    --color-gray-600: #aebdcc;
-    --color-gray-700: #cbd5e0;
-    --color-gray-800: #e2e8f0;
-    --color-gray-900: #f4f6f8;
-    --color-gray-950: #ffffff;
-    --color-white: rgb(38 52 68 / 90%);
-    --color-canvas: #0f1620;
-    --color-ok: #34d399;
-    --color-atencao: #fbbf24;
-    --color-perigo: #f87171;
-    /* Estados no escuro: fundo/borda viram a cor translúcida sobre o navy e o
-       texto clareia (sem isso bg-green-50 vira um bloco branco no escuro). */
-    --color-green-50: rgb(52 211 153 / 12%);
-    --color-green-100: rgb(52 211 153 / 18%);
-    --color-green-200: rgb(52 211 153 / 28%);
-    --color-green-300: rgb(52 211 153 / 40%);
-    --color-green-700: #6ee7b7;
-    --color-green-800: #a7f3d0;
-    --color-green-900: #d1fae5;
-    --color-red-50: rgb(248 113 113 / 12%);
-    --color-red-100: rgb(248 113 113 / 18%);
-    --color-red-200: rgb(248 113 113 / 28%);
-    --color-red-300: rgb(248 113 113 / 40%);
-    --color-red-600: #ef4444; /* serve de texto no navy e de fundo com texto branco */
-    --color-red-700: #fca5a5;
-    --color-red-800: #fecaca;
-    --color-red-900: #fee2e2;
-    --color-amber-50: rgb(251 191 36 / 12%);
-    --color-amber-100: rgb(251 191 36 / 18%);
-    --color-amber-200: rgb(251 191 36 / 28%);
-    --color-amber-300: rgb(251 191 36 / 40%);
-    --color-amber-700: #fcd34d;
-    --color-amber-800: #fde68a;
-    --color-amber-900: #fef3c7;
-  }
-}
-
-:root[data-theme="dark"] {
-  --color-gray-50: #0f1620;
-  --color-gray-100: #1b2634;
-  --color-gray-200: #2a3a4c;
-  --color-gray-300: #3f5164;
-  --color-gray-400: #62748a;
-  --color-gray-500: #8395a8;
+:root:not([data-theme="light"]) {
+  color-scheme: dark;
+  --color-gray-50: #0d141d;
+  --color-gray-100: #182330;
+  --color-gray-200: #1f2b3a;
+  --color-gray-300: #34465b;
+  --color-gray-400: #74869b;
+  --color-gray-500: #8fa1b4;
   --color-gray-600: #aebdcc;
   --color-gray-700: #cbd5e0;
-  --color-gray-800: #e2e8f0;
-  --color-gray-900: #f4f6f8;
+  --color-gray-800: #dde4ec;
+  --color-gray-900: #e7ebf0;
   --color-gray-950: #ffffff;
-  --color-white: rgb(38 52 68 / 90%);
-  --color-canvas: #0f1620;
+  --color-white: #121b26;
+  --color-canvas: #080d14;
+  --color-botao: #2a3a4c;
+  --color-botao-hover: #34465b;
+  --color-botao-texto: #e7ebf0;
   --color-ok: #34d399;
   --color-atencao: #fbbf24;
   --color-perigo: #f87171;

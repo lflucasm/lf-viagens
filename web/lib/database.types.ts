@@ -373,6 +373,45 @@ export type Database = {
         }
         Relationships: []
       }
+      central_grupos_liberados: {
+        Row: {
+          chat_id: number
+          criado_em: string
+          liberado_por: string | null
+          titulo: string
+        }
+        Insert: {
+          chat_id: number
+          criado_em?: string
+          liberado_por?: string | null
+          titulo: string
+        }
+        Update: {
+          chat_id?: number
+          criado_em?: string
+          liberado_por?: string | null
+          titulo?: string
+        }
+        Relationships: []
+      }
+      central_privados_ocultos: {
+        Row: {
+          chat_id: number
+          criado_em: string
+          ocultado_por: string | null
+        }
+        Insert: {
+          chat_id: number
+          criado_em?: string
+          ocultado_por?: string | null
+        }
+        Update: {
+          chat_id?: number
+          criado_em?: string
+          ocultado_por?: string | null
+        }
+        Relationships: []
+      }
       contas_emissao: {
         Row: {
           atualizado_em: string

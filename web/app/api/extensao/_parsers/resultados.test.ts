@@ -22,6 +22,7 @@ test("latam: extrai voos com milhas, taxa e chave", () => {
     milhas: 22664, // menor brand economy
     taxa: 35.75,
     escalas: 0,
+    precoDinheiro: 851.65,
   });
   assert.equal(voos[1].milhas, 118719);
   assert.equal(voos[1].escalas, 1);
@@ -40,6 +41,7 @@ test("azpm: usa points.value e a fee da recomendação", () => {
     milhas: 304500,
     taxa: 68.61,
     escalas: 0,
+    precoDinheiro: 4378.82,
   });
   assert.equal(voos[1].milhas, 206000);
   assert.equal(voos[1].escalas, 1);
@@ -58,6 +60,7 @@ test("smiles: pega a tarifa SMILES_CLUB e a costTax", () => {
     milhas: 40600, // type SMILES_CLUB, não os 42700 do SMILES nem 35000 do TIER
     taxa: 35.75,
     escalas: 0,
+    precoDinheiro: 1126.65,
   });
   assert.equal(voos[1].milhas, 60100);
   assert.equal(voos[1].escalas, 1);
@@ -106,4 +109,14 @@ test("payload vazio / lixo → lista vazia, sem lançar", () => {
     assert.deepEqual(PARSERS_RESULTADOS[cia](null), []);
     assert.deepEqual(PARSERS_RESULTADOS[cia]("nada"), []);
   }
+});
+
+test("precoDinheiro: tarifa em dinheiro da própria cia (latam, smiles, azpm); azul não tem", () => {
+  const latam = PARSERS_RESULTADOS.latam(fx("latam-resultados"));
+  assert.equal(latam[0].precoDinheiro, 851.65); // priceWithOutTax 815,90 + taxa 35,75
+  const smiles = PARSERS_RESULTADOS.smiles(fx("smiles-resultados"));
+  assert.equal(smiles[0].precoDinheiro, 1126.65); // fareList type MONEY 1090,90 + taxa 35,75
+  const azpm = PARSERS_RESULTADOS.azpm(fx("azpm-resultados"));
+  assert.equal(azpm[0].precoDinheiro, 4378.82); // prices[] ECONOMY
+  assert.equal(PARSERS_RESULTADOS.azul(fx("azul-resultados"))[0].precoDinheiro, undefined);
 });

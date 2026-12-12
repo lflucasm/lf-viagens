@@ -14,7 +14,7 @@ export async function POST(req: Request) {
     return Response.json({ error: "Campo 'images' precisa de ao menos 1 imagem em base64" }, { status: 400 });
   }
 
-  const passageiros = await lerDocumentosDasFotos(images);
-  if (!passageiros) return Response.json({ error: "IA não retornou resultado" }, { status: 502 });
-  return Response.json({ passageiros });
+  const lido = await lerDocumentosDasFotos(images);
+  if (!lido) return Response.json({ error: "IA não retornou resultado" }, { status: 502 });
+  return Response.json(lido);
 }
