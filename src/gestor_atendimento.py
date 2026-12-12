@@ -1,4 +1,4 @@
-"""Gestor de atendimento: briefing das 08h, checagem das 13h30 (sem IA) e resumo das 20h30 (seg-sab) pro time.
+"""Gestor de atendimento: briefing das 08h, checagem das 13h30 (sem IA) e resumo das 21h (seg-sab) pro time.
 
 Le o CRM da Volly (src/volly.py) e o VollyChat (src/volly_chat.py), monta uma
 ficha por lead aberto (coluna, dias parado, follow-up, conversa recente),
@@ -7,7 +7,7 @@ entrega a mensagem pronta no grupo do time no WhatsApp (OpenWA) - ou no
 Telegram, enquanto o OpenWA nao esta no ar.
 
 Cada rodada fica em `gestor_atendimento` (Supabase do painel). No sabado as
-20h30 a rodada e "semanal": as previsoes de lead quente da semana sao
+21h a rodada e "semanal": as previsoes de lead quente da semana sao
 conferidas contra o que aconteceu no CRM, e a IA reescreve os `aprendizados`
 que entram em todas as rodadas seguintes. E assim que o agente evolui.
 
@@ -70,7 +70,7 @@ ATENDENTES = [x.strip() for x in (config.gestor_atendentes or "").split(",") if 
 COLUNAS_MOVEIS = ("Follow-up · Sem resposta", "Follow-up · Reativação", "Monitoramento", "Não fechou")
 # Colunas de perda criadas depois (sem column_key fixo): o card ali esta encerrado e nao vira tarefa.
 COLUNAS_ENCERRADAS = ("Não voltou",)
-# Etapas do Funil Comercial que a IA pode indicar como a certa para o card, lendo a conversa (revisao das 20h30).
+# Etapas do Funil Comercial que a IA pode indicar como a certa para o card, lendo a conversa (revisao das 21h).
 # O VollyChat fica de fora: as etiquetas e o funil de la sao da Luna; quem segue o cliente e o card do CRM.
 ETAPAS_CRM = ("Aguardando Atendimento", "Em Cotação", "Monitoramento", "Proposta Enviada", "Negociação",
               "Follow-up · Sem resposta", "Follow-up · Reativação", "Fechamento", "Emissão", "Aprovado", "Perdido")
@@ -564,7 +564,7 @@ def pensar(dados, turno, semanal, aprendizados, agora):
     sistema = open(PLAYBOOK, encoding="utf-8").read()
     if aprendizados:
         sistema += "\n\n## Seus aprendizados das semanas anteriores\n" + aprendizados
-    rodada = {"manha": "Briefing da manhã (08h)", "noite": "Fechamento do dia (20h30)"}[turno]
+    rodada = {"manha": "Briefing da manhã (08h)", "noite": "Fechamento do dia (21h)"}[turno]
     pedido = (
         "Rodada: %s%s. Agora: %s (Brasília).\n"
         "Escreva `topo` e `rodape` no formato desta rodada e, em `itens`, exatamente um item para cada id de "
@@ -782,7 +782,7 @@ def irmas_para_concluir(tarefas):
 
 
 def sincronizar_monitoramento(aplicar):
-    """20h30: da baixa nas tarefas de monitoramento cujo par ja foi concluido. Unica escrita do gestor na Volly
+    """21h: da baixa nas tarefas de monitoramento cujo par ja foi concluido. Unica escrita do gestor na Volly
     (pedido do Lucas, 08/12/2026): so mexe em status de tarefa, nunca em card do CRM."""
     v = Volly()
     ids = irmas_para_concluir(v._tab("team_tasks", "id,group_id,status,title", {"source_quote_id": "not.is.null"}))
