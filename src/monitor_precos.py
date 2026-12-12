@@ -10,7 +10,7 @@ Divisao de trabalho (a IA interpreta, o codigo busca, compara e decide o alerta)
   3. buscas      -> tarifa pagante no Google Voos (google_voos.py) e milhas no seats.aero (seats_aero.py).
   4. avaliar     -> durante o dia SO manda alerta em 2 casos: queda brusca em relacao ao que cotamos, ou
                     entrou no orcamento do cliente. O resto fica quieto.
-  5. resumos     -> 4 por dia (09h30, 14h, 18h, 22h), detalhados: todos os cards, variacao vs cotado e
+  5. resumos     -> 4 por dia (09h30, 13h30, 17h30, 20h30), detalhados: todos os cards, variacao vs cotado e
                     vs ontem, avisos de CRM, menor/maior preco do dia.
   6. entrega     -> grupo do time no WhatsApp (OpenWA), ou Telegram se o OpenWA falhar (mesmo canal do Gestor).
 
@@ -53,11 +53,11 @@ QUEDA_PCT, QUEDA_RS, REPETE_PCT = 10.0, 250.0, 5.0
 HISTORICO = 48  # observacoes guardadas por card (24h de checagens de 30 min)
 DIAS_GUARDADOS = 4  # resumo por dia (primeiro/menor/maior/ultimo preco) para o "vs ontem"
 # 4 resumos completos por dia: (chave, a partir de, tolera atraso ate, titulo). Cada um sai 1x por dia, na 1a rodada
-# a partir do horario; passou da tolerancia (rodadas falhando) o resumo daquela faixa e pulado.
+# a partir do horario (meia hora depois das checagens 13h/17h do gestor, para nao chocar); passou da tolerancia (rodadas falhando) o resumo daquela faixa e pulado.
 RESUMOS = (("abertura", dt.time(9, 30), dt.timedelta(hours=3, minutes=30), "☀️ *MONITORAMENTO · ABERTURA DO DIA*"),
-           ("tarde", dt.time(14, 0), dt.timedelta(hours=2), "🌤️ *MONITORAMENTO · INÍCIO DA TARDE*"),
-           ("fim_tarde", dt.time(18, 0), dt.timedelta(hours=2), "🌇 *MONITORAMENTO · FINAL DA TARDE*"),
-           ("fechamento", dt.time(22, 0), dt.timedelta(hours=1), "🌙 *MONITORAMENTO · FECHAMENTO DO DIA*"))
+           ("tarde", dt.time(13, 30), dt.timedelta(hours=2), "🌤️ *MONITORAMENTO · INÍCIO DA TARDE*"),
+           ("fim_tarde", dt.time(17, 30), dt.timedelta(hours=2), "🌇 *MONITORAMENTO · FINAL DA TARDE*"),
+           ("fechamento", dt.time(20, 30), dt.timedelta(hours=1), "🌙 *MONITORAMENTO · FECHAMENTO DO DIA*"))
 MAX_DATAS_GOOGLE = 3
 
 
