@@ -2,7 +2,7 @@ name: Monitor de preços (Monitoramento, a cada 2h)
 
 # src/monitor_precos.py: cards da coluna Monitoramento do CRM -> a IA (OpenAI) le a conversa inteira do
 # VollyChat e diz o que monitorar -> tarifa pagante no Google Voos (Chrome de verdade) + milhas no seats.aero
-# -> alerta so mudanca relevante no grupo do time no WhatsApp (OpenWA), Telegram se falhar.
+# -> alerta so mudanca relevante no grupo Monitoramento no WhatsApp (OpenWA), Telegram se falhar.
 # Repo do Actions e publico: o script nao imprime cliente aqui (LOG_SEGURO).
 #
 # Disparado pelo vigia (pg_cron, migration 20261211130000): a cada 2h, 09h30-21h30 BRT, seg-sab
@@ -69,7 +69,8 @@ jobs:
           OPENWA_URL: ${{ secrets.OPENWA_URL }}
           OPENWA_SESSION_ID: ${{ secrets.OPENWA_SESSION_ID }}
           OPENWA_API_KEY: ${{ secrets.OPENWA_API_KEY }}
-          WHATSAPP_GRUPO_TIME: ${{ secrets.WHATSAPP_GRUPO_TIME }}
+          # o ga.entregar le WHATSAPP_GRUPO_TIME; aqui o destino e o grupo Monitoramento, nao o de avisos
+          WHATSAPP_GRUPO_TIME: ${{ secrets.WHATSAPP_GRUPO_MONITORAMENTO }}
           PLANO: ${{ github.event.inputs.plano }}
           RESUMO: ${{ github.event.inputs.resumo }}
         run: |
