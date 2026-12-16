@@ -217,6 +217,36 @@ canal, erro = g.entregar(["x"], so_whatsapp=True)
 assert canal is None and "OpenWA" in erro
 os.environ.update({k: v for k, v in _antes.items() if v is not None})
 
+# OpenWA: repete so se a conexao nem abriu (15/12/2026: "urlopen error timed out" mandou o aviso pro Telegram)
+import socket
+import urllib.error
+import urllib.request as _ur
+_urlopen, _sleep, _esperas = _ur.urlopen, g.time.sleep, []
+g.time.sleep = _esperas.append
+class _Resp:
+    def read(self): return b"ok"
+def _simula(*falhas):
+    fila = list(falhas)
+    def _u(req, timeout=None):
+        e = fila.pop(0) if fila else None
+        if e: raise e
+        return _Resp()
+    _ur.urlopen = _u
+    return fila
+try:
+    sem_conexao = lambda: urllib.error.URLError(socket.timeout("timed out"))
+    _simula(sem_conexao(), sem_conexao()); _esperas.clear()
+    assert g._enviar_openwa("req") == b"ok" and len(_esperas) == 2        # 3a tentativa passa
+    _simula(sem_conexao(), sem_conexao(), sem_conexao()); _esperas.clear()
+    try: g._enviar_openwa("req"); assert False
+    except urllib.error.URLError: assert len(_esperas) == 2               # esgotou: sobe (entregar cai no Telegram)
+    for fatal in (urllib.error.HTTPError("u", 401, "no", {}, None), socket.timeout("The read operation timed out")):
+        fila = _simula(fatal, None); _esperas.clear()
+        try: g._enviar_openwa("req"); assert False
+        except (urllib.error.HTTPError, socket.timeout): assert not _esperas and fila == [None]  # sem repetir
+finally:
+    _ur.urlopen, g.time.sleep = _urlopen, _sleep
+
 # fila por pessoa e secao: ninguem some, cada cliente 1 vez, 3 por secao + "Na fila" da propria secao
 g.ATENDENTES, g.EX_EQUIPE = ["Ana", "Bia"], set()
 def _k(i, cli, col, dono, dias=1, **kw):

@@ -31,6 +31,7 @@ import re
 import sys
 import time
 import unicodedata
+import urllib.error
 import urllib.request
 from collections import defaultdict
 
@@ -1190,6 +1191,24 @@ def _para_whatsapp(texto):
     return texto, mencoes
 
 
+WA_TENTATIVAS = 3   # conexao com o OpenWA: tentativas antes de cair no Telegram
+WA_ESPERA_CONEXAO_S = 20
+
+
+def _enviar_openwa(req):
+    """Abre a requisicao ao OpenWA, repetindo SO se a conexao nem abriu (urlopen error: timeout, recusada, DNS) -
+    nada chegou ao servidor, entao repetir nao duplica. HTTPError (o servidor respondeu) e timeout de leitura
+    (pode ter enviado) sobem na hora. 15/12/2026: o runner do Actions deu 'urlopen error timed out' com o OpenWA
+    saudavel e o aviso foi pro Telegram."""
+    for n in range(1, WA_TENTATIVAS + 1):
+        try:
+            return urllib.request.urlopen(req, timeout=30).read()
+        except urllib.error.URLError as e:
+            if isinstance(e, urllib.error.HTTPError) or n == WA_TENTATIVAS:
+                raise
+            time.sleep(WA_ESPERA_CONEXAO_S)
+
+
 def entregar(mensagens, so_whatsapp=False):
     """Lista de mensagens (abertura + 1 por pessoa). WhatsApp do time pelo OpenWA quando configurado, cada pessoa
     marcada na sua; senao (ou se falhar) Telegram. so_whatsapp: copia do Mac - nunca cai no Telegram (a nuvem ja
@@ -1207,7 +1226,7 @@ def entregar(mensagens, so_whatsapp=False):
                     "%s/api/sessions/%s/messages/send-text" % (url.rstrip("/"), sessao),
                     data=json.dumps(dict({"chatId": grupo, "text": texto}, **({"mentions": mencoes} if mencoes else {}))).encode(),
                     headers={"content-type": "application/json", "x-api-key": chave})
-                urllib.request.urlopen(req, timeout=30).read()
+                _enviar_openwa(req)
             return "whatsapp", None
         except Exception as e:
             aviso = "⚠️ WhatsApp falhou (%s), enviado aqui.\n\n" % str(e)[:120]
