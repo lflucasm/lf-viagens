@@ -217,17 +217,20 @@ canal, erro = g.entregar(["x"], so_whatsapp=True)
 assert canal is None and "OpenWA" in erro
 os.environ.update({k: v for k, v in _antes.items() if v is not None})
 
-# OpenWA: repete so se a conexao nem abriu (15/12/2026: "urlopen error timed out" mandou o aviso pro Telegram)
+# OpenWA: conexao nem abriu -> tenta pelo painel (16/12/2026: maquinas do Actions que nao conectam na VPS)
 import socket
 import urllib.error
 import urllib.request as _ur
-_urlopen, _sleep, _esperas = _ur.urlopen, g.time.sleep, []
+_urlopen, _sleep, _esperas, _alvos = _ur.urlopen, g.time.sleep, [], []
+_req = _ur.Request("https://openwa.test/send", data=b"{}", headers={"x-api-key": "k"})
 g.time.sleep = _esperas.append
 class _Resp:
     def read(self): return b"ok"
 def _simula(*falhas):
-    fila = list(falhas)
+    fila, g._wa_pelo_painel = list(falhas), False
+    _alvos.clear()
     def _u(req, timeout=None):
+        _alvos.append(req)
         e = fila.pop(0) if fila else None
         if e: raise e
         return _Resp()
@@ -235,17 +238,21 @@ def _simula(*falhas):
     return fila
 try:
     sem_conexao = lambda: urllib.error.URLError(socket.timeout("timed out"))
-    _simula(sem_conexao(), sem_conexao()); _esperas.clear()
-    assert g._enviar_openwa("req") == b"ok" and len(_esperas) == 2        # 3a tentativa passa
+    _simula(sem_conexao()); _esperas.clear()
+    assert g._enviar_openwa(_req, "s1") == b"ok" and not _esperas         # 2a ja vai pelo painel, sem esperar
+    assert [a.full_url for a in _alvos] == ["https://openwa.test/send", g.WA_PAINEL]
+    assert _alvos[1].get_header("X-api-key") == "k" and _alvos[1].get_header("X-openwa-session") == "s1" and _alvos[1].data == b"{}"
+    g._enviar_openwa(_req, "s1")
+    assert _alvos[-1].full_url == g.WA_PAINEL                             # proxima mensagem da rodada: direto pelo painel
     _simula(sem_conexao(), sem_conexao(), sem_conexao()); _esperas.clear()
-    try: g._enviar_openwa("req"); assert False
-    except urllib.error.URLError: assert len(_esperas) == 2               # esgotou: sobe (entregar cai no Telegram)
+    try: g._enviar_openwa(_req, "s1"); assert False
+    except urllib.error.URLError: assert len(_esperas) == 1               # esgotou: sobe (entregar cai no Telegram)
     for fatal in (urllib.error.HTTPError("u", 401, "no", {}, None), socket.timeout("The read operation timed out")):
         fila = _simula(fatal, None); _esperas.clear()
-        try: g._enviar_openwa("req"); assert False
+        try: g._enviar_openwa(_req, "s1"); assert False
         except (urllib.error.HTTPError, socket.timeout): assert not _esperas and fila == [None]  # sem repetir
 finally:
-    _ur.urlopen, g.time.sleep = _urlopen, _sleep
+    _ur.urlopen, g.time.sleep, g._wa_pelo_painel = _urlopen, _sleep, False
 
 # fila por pessoa e secao: ninguem some, cada cliente 1 vez, 3 por secao + "Na fila" da propria secao
 g.ATENDENTES, g.EX_EQUIPE = ["Ana", "Bia"], set()
