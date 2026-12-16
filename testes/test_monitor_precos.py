@@ -163,5 +163,17 @@ assert mp.resumo_devido(feitos("abertura"), at(16)) is None                     
 for tipo, cab in (("tarde", "🌤️ *MONITORAMENTO · INÍCIO DA TARDE*"), ("fim_tarde", "🌇 *MONITORAMENTO · FINAL DA TARDE*")):
     x = mp.resumo([c1, c2], tipo, agora, ["Ana", "Bia"])
     assert x.startswith(cab) and "📅 *Hoje:* abriu" in x and "Vs ontem" not in x
+# Proposta Enviada / Negociacao: alta e queda significativas, so na 2a checagem seguida
+e = {}
+md = lambda v, b="NAT→LIS": mp.mudou(dict(pag(v), busca=b), e)
+assert md(2000) == [] and md(2100) == []                                        # referencia; +5% nao e significativo
+assert md(2400) == [] and md(2400) == ["📈 *Subiu no pagante:* R$ 2.000 → R$ 2.400 por pessoa (+20%)"]
+assert md(2450) == []                                                            # referencia virou 2400
+assert md(1900) == [] and md(2400) == [] and md(1900) == []                      # pulou e voltou: nada
+assert md(1900) == ["📉 *Caiu no pagante:* R$ 2.400 → R$ 1.900 por pessoa (-21%)"]
+assert md(5000, "NAT→MAD") == [] and e["ref"]["valor"] == 5000                   # busca mudou: referencia nova
+assert mp.mudou({"pagante": None, "busca": "x"}, e) == [] and e["ref"]["valor"] == 5000
+txt = mp.mensagem([{"ficha": {"cliente": "Z", "coluna": "Proposta Enviada"}, "achado": {"busca": "x"}, "frases": []}])
+assert "📌 *Etapa no CRM:* Proposta Enviada" in txt
 print(ab)
 print("ok")

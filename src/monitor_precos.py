@@ -12,7 +12,8 @@ Divisao de trabalho (a IA interpreta, o codigo busca, compara e decide o alerta)
                     entrou no orcamento do cliente. O resto fica quieto.
   5. resumos     -> 4 por dia (09h30, 13h30, 17h30, 20h30), detalhados: todos os cards, variacao vs cotado e
                     vs ontem, avisos de CRM, menor/maior preco do dia.
-  6. entrega     -> grupo do time no WhatsApp (OpenWA), ou Telegram se o OpenWA falhar (mesmo canal do Gestor).
+  Cards em Proposta Enviada e Negociacao tambem sao checados: fora dos resumos, avisam alta ou queda significativa.
+  6. entrega     -> grupo Monitoramento no WhatsApp (OpenWA), ou Telegram se o OpenWA falhar (mesmo canal do Gestor).
 
 Estado (historico de precos + pedido interpretado) na tabela monitor_precos do Supabase do painel.
 
@@ -42,6 +43,8 @@ import supabase_rest
 
 TABELA = "monitor_precos"
 COLUNA = "Monitoramento"
+# Tambem monitoradas, mas fora dos resumos: so avisam (inclusive alta).
+COLUNAS = (COLUNA, "Proposta Enviada", "Negociação")
 DIAS_CONVERSA = 120
 MSGS = 200  # a conversa DESTA demanda inteira, nao so o fim: e la que o cliente diz datas, pax e o que nao aceita
 # Conversa so a partir da vespera do dia em que o card foi criado: cliente recorrente tem historico de outras
@@ -110,10 +113,12 @@ def contexto(agora=None):
         if not ct.get("is_group") and ga._fone(ct.get("phone")):
             conversa_do_fone.setdefault(ga._fone(ct.get("phone")), c["id"])  # ja vem da mais recente
 
-    fichas = []
+    fichas, vistos = [], set()
     for p in v.crm_placements():
-        if titulos.get((p["funnel_id"], p["column_key"])) != COLUNA or p["quote_id"] not in cotacoes:
+        coluna = titulos.get((p["funnel_id"], p["column_key"]))
+        if coluna not in COLUNAS or p["quote_id"] not in cotacoes or p["quote_id"] in vistos:
             continue
+        vistos.add(p["quote_id"])
         q = cotacoes[p["quote_id"]]
         f = q.get("flights") or {}
         pax = (f.get("cost") or {}).get("cpfQuantity") or 1
@@ -125,7 +130,7 @@ def contexto(agora=None):
         msgs = vc.ultimas_mensagens(conv, n=MSGS, desde=desde) if conv else []
         cid = q["id"][:8]
         fichas.append({
-            "card": cid, "cliente": ga._completo(q.get("client_name")), "titulo": q.get("title"),
+            "card": cid, "coluna": coluna, "cliente": ga._completo(q.get("client_name")), "titulo": q.get("title"),
             "responsavel": _dono(q.get("responsible_name"), [ga._papel(m, nomes) for m in msgs]),
             "dias_em_monitoramento": (agora - entrou).days if entrou else None,
             "passageiros": pax, "valor_enviado_total": valor,
@@ -333,6 +338,29 @@ def avaliar(achado, ficha, e):
     return frases
 
 
+def mudou(achado, e):
+    """Proposta Enviada / Negociacao: alta ou queda >= 10% ou R$ 250 por pessoa contra a referencia (1o preco visto
+    para essa busca, depois o do ultimo aviso). So avisa na 2a checagem seguida: uma data que o Google nao devolve
+    faz o preco pular e voltar."""
+    pag = (achado.get("pagante") or {}).get("valor")
+    if not pag:
+        return []
+    r = e.get("ref")
+    if not r or r["busca"] != achado["busca"]:
+        e["ref"] = {"busca": achado["busca"], "valor": pag}
+        return []
+    pct, rs = _variacao(r["valor"], pag)
+    if abs(pct) < QUEDA_PCT and abs(rs) < QUEDA_RS:
+        r.pop("sentido", None)
+        return []
+    if r.get("sentido") != (rs > 0):
+        r["sentido"] = rs > 0
+        return []
+    e["ref"] = {"busca": achado["busca"], "valor": pag}
+    return ["%s no pagante:* %s → %s por pessoa (%+.0f%%)" % (
+        "📈 *Subiu" if rs > 0 else "📉 *Caiu", _rs(r["valor"]), _rs(pag), pct)]
+
+
 def no_orcamento(achado):
     """Pagante de hoje cabe no teto por pessoa que o cliente disse."""
     pag, orc = (achado.get("pagante") or {}).get("valor"), achado.get("orcamento")
@@ -394,6 +422,8 @@ def _bloco(c, extra, atendentes):
     pax = ach.get("passageiros") or f.get("passageiros") or 1
     quem = [f["responsavel"]] if f.get("responsavel") else list(atendentes)
     linhas = ["", "━━━━━━━━━━━━", "👤 *%s*%s" % (f["cliente"], " · %s" % f["titulo"] if f.get("titulo") else "")]
+    if f.get("coluna", COLUNA) != COLUNA:
+        linhas.append("📌 *Etapa no CRM:* %s" % f["coluna"])
     if quem:
         linhas.append("🙋 *Quem verifica:* %s" % " ".join("@" + q for q in quem))
     pg = ach.get("pagante")
@@ -512,14 +542,17 @@ def rodar(plano=False, agora=None, forcar=None):
                     achado["pagante"], achado["google_ok"] = buscar_pagante(gv, p)
                 except Exception as erro:
                     print("card %s: Google falhou (%s)" % (cid, type(erro).__name__))
-                if tipo:  # milhas so nos 4 resumos: o dado do seats.aero e cache e nao muda a cada 30 min
+                if tipo and f["coluna"] == COLUNA:  # milhas so nos 4 resumos: o dado do seats.aero e cache e nao muda a cada 30 min
                     try:
                         achado["milhas"] = buscar_milhas(p, config.supabase_web_service_key)
                     except Exception as erro:
                         print("card %s: seats.aero falhou (%s)" % (cid, type(erro).__name__))
             hist = e["historico"]
             frases = avaliar(achado, f, e)
-            cartoes.append({"ficha": f, "achado": achado, "e": e, "frases": frases})
+            if f["coluna"] == COLUNA:
+                cartoes.append({"ficha": f, "achado": achado, "e": e, "frases": frases})
+            else:
+                frases += mudou(achado, e)
             if frases:
                 alertas.append({"ficha": f, "achado": achado, "frases": frases})
             _atualizar_dia(e, hoje, hora, (achado["pagante"] or {}).get("valor"))
@@ -533,16 +566,18 @@ def rodar(plano=False, agora=None, forcar=None):
               sum(1 for c in mexidos if (estado[c]["historico"][-1]["milhas"] or {}).get("milhas")),
               sum(1 for c in mexidos if (estado[c]["historico"][-1]["milhas"] or {}).get("reais"))):
         print(n)
-    if tipo:  # o resumo ja traz tudo o que um alerta traria: sai so ele
-        texto = resumo(cartoes, tipo, agora, ga.ATENDENTES)
-    else:
-        texto = mensagem(alertas, ga.ATENDENTES) if alertas else None
+    if tipo:  # o resumo cobre os alertas de Monitoramento; os das outras etapas saem junto, em mensagem propria
+        alertas = [a for a in alertas if a["ficha"]["coluna"] != COLUNA]
+    textos = [resumo(cartoes, tipo, agora, ga.ATENDENTES)] if tipo else []
+    if alertas:
+        textos.append(mensagem(alertas, ga.ATENDENTES))
+    texto = "\n\n".join(textos) or None
     if plano:
         print(texto or "Silencio: nada de queda brusca nem de orçamento (%d cards checados)." % len(fichas))
         return texto
     _gravar_estado(estado, mexidos)  # grava antes de enviar: se o envio falhar, a proxima rodada nao repete o alerta
     if texto:
-        canal, erro = ga.entregar([texto])
+        canal, erro = ga.entregar(textos)
         print("enviado: %s" % canal if canal else "ERRO no envio: %s" % erro)
         if not canal:
             sys.exit(3)  # resumo nao marcado como enviado: a proxima rodada (30 min) tenta de novo
