@@ -1193,20 +1193,27 @@ def _para_whatsapp(texto):
 
 WA_TENTATIVAS = 3   # conexao com o OpenWA: tentativas antes de cair no Telegram
 WA_ESPERA_CONEXAO_S = 20
+WA_PAINEL = (os.environ.get("PAINEL_WEB_URL") or "https://lf-viagens-admin.vercel.app").rstrip("/") + "/api/whatsapp/enviar"
+_wa_pelo_painel = False  # esta maquina nao conecta no OpenWA: o resto da rodada vai direto pelo painel
 
 
-def _enviar_openwa(req):
-    """Abre a requisicao ao OpenWA, repetindo SO se a conexao nem abriu (urlopen error: timeout, recusada, DNS) -
-    nada chegou ao servidor, entao repetir nao duplica. HTTPError (o servidor respondeu) e timeout de leitura
-    (pode ter enviado) sobem na hora. 15/12/2026: o runner do Actions deu 'urlopen error timed out' com o OpenWA
-    saudavel e o aviso foi pro Telegram."""
+def _enviar_openwa(req, sessao):
+    """Envia ao OpenWA. Se a conexao nem abriu (urlopen error: timeout, recusada, DNS), tenta pelo painel: parte das
+    maquinas do Actions nao conecta na VPS, e repetir da mesma maquina nao resolve (16/12/2026). Nada chegou ao
+    servidor, entao repetir nao duplica. HTTPError (o servidor respondeu) e timeout de leitura (pode ter enviado)
+    sobem na hora."""
+    global _wa_pelo_painel
     for n in range(1, WA_TENTATIVAS + 1):
+        alvo = req if not _wa_pelo_painel else urllib.request.Request(WA_PAINEL, data=req.data, headers={
+            "content-type": "application/json", "x-api-key": req.get_header("X-api-key"), "x-openwa-session": sessao})
         try:
-            return urllib.request.urlopen(req, timeout=30).read()
+            return urllib.request.urlopen(alvo, timeout=30).read()
         except urllib.error.URLError as e:
             if isinstance(e, urllib.error.HTTPError) or n == WA_TENTATIVAS:
                 raise
-            time.sleep(WA_ESPERA_CONEXAO_S)
+            if _wa_pelo_painel:
+                time.sleep(WA_ESPERA_CONEXAO_S)
+            _wa_pelo_painel = True
 
 
 def entregar(mensagens, so_whatsapp=False):
@@ -1226,7 +1233,7 @@ def entregar(mensagens, so_whatsapp=False):
                     "%s/api/sessions/%s/messages/send-text" % (url.rstrip("/"), sessao),
                     data=json.dumps(dict({"chatId": grupo, "text": texto}, **({"mentions": mencoes} if mencoes else {}))).encode(),
                     headers={"content-type": "application/json", "x-api-key": chave})
-                _enviar_openwa(req)
+                _enviar_openwa(req, sessao)
             return "whatsapp", None
         except Exception as e:
             aviso = "⚠️ WhatsApp falhou (%s), enviado aqui.\n\n" % str(e)[:120]
