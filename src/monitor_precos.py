@@ -7,9 +7,10 @@ Divisao de trabalho (a IA interpreta, o codigo busca, compara e decide o alerta)
                     aeroportos, datas/janela, passageiros, valor cotado por pessoa (o CRM as vezes guarda o
                     total de 2+ pessoas), limite de paradas/conexao (nada de conexao absurda que o cliente nao
                     aceitaria), orcamento, objecao. So chama a IA de novo quando a conversa ou a cotacao mudam.
-  3. buscas      -> tarifa pagante: trecho nacional no nosso site comprarviagem (comprarviagem.py: API sem navegador,
-                    compara ida e volta na mesma cia x trechos separados, que podem misturar cias); internacional, ou
-                    site sem resposta, no Google Voos (google_voos.py). Alerta com preco do site sai conferido no Google.
+  3. buscas      -> tarifa pagante no nosso site comprarviagem (comprarviagem.py: API sem navegador, compara ida e
+                    volta na mesma cia x trechos separados, que podem misturar cias). Nacional: preco do site; Google
+                    Voos (google_voos.py) so se o site nao responder. Internacional: preco sem a margem do site + Google,
+                    fica o menor. Alerta com preco do site sai conferido no Google.
                     Milhas no seats.aero, ja em R$ (seats_aero.py, so nos resumos).
   4. avaliar     -> durante o dia SO manda alerta em 2 casos: queda brusca em relacao ao que cotamos, ou
                     entrou no orcamento do cliente. O resto fica quieto.
@@ -73,6 +74,9 @@ MAX_DATAS_GOOGLE = 3
 # Nosso site (comprarviagem) e consultado no maximo a cada 2h por card, e sempre nos 4 resumos: menos buscas, sem
 # chamar atencao (pedido do Lucas, 18/12). Entre uma e outra, as rodadas de 30 min reaproveitam o ultimo preco dele.
 REFRESCO_SITE = dt.timedelta(hours=2)
+# No site, no maximo 4 combinacoes (data x origem x destino) por card: 1o todas as datas no par principal, depois os
+# outros aeroportos. Data sem combinacao vai so no Google.
+MAX_COMBOS_SITE = 4
 
 
 def _rs(v):
@@ -287,7 +291,7 @@ def _do_google(v, d):
             "origem": v.get("origem"), "voo": "%s saída %s, %s" % (v["cia"], v["saida"], conex), "fonte": "google"}
 
 
-def _do_comprarviagem(o, d):
+def _do_comprarviagem(o, d, nacional=True):
     i, v = o["ida"], o["volta"]
     if not v:
         voo = comprarviagem.descrever(i)
@@ -299,29 +303,35 @@ def _do_comprarviagem(o, d):
             comprarviagem.descrever(i), _rs(i["valor"]), comprarviagem.descrever(v), _rs(v["valor"]))
     return {"valor": o["valor"], "cia": i["cia"] if not v or v["cia"] == i["cia"] else "%s + %s" % (i["cia"], v["cia"]),
             "data": d["ida"], "volta": d.get("volta") or None, "origem": i["origem"], "voo": voo,
-            "fonte": "comprarviagem"}
+            "fonte": "comprarviagem", "sem_margem": not nacional}
 
 
 def buscar_pagante(gv, p, cv=None):
-    """-> (opcao mais barata que o cliente aceita ou None, alguma fonte respondeu?). Trecho nacional: nosso site
-    comprarviagem (sem bloqueio, espelha a cia); o Google so entra se o site nao responder naquela data.
-    Internacional: Google. Sem resposta (bloqueio, lentidao) nao e o mesmo que "nao ha voo": o resumo diz qual."""
+    """-> (opcao mais barata que o cliente aceita ou None, alguma fonte respondeu?). Fonte principal: nosso site
+    comprarviagem (sem bloqueio). Nacional: o Google so entra se o site nao responder naquela data. Internacional:
+    o Google tambem busca (o site nao vende low-cost como JetSMART) e fica o menor. Sem resposta (bloqueio,
+    lentidao) nao e o mesmo que "nao ha voo": o resumo diz qual."""
     melhor, respondeu = None, False
     datas = _datas(p)
-    usa_cv = cv is not None and _nacional(p)
-    if usa_cv:
-        cv.antecipar(p["origens"], p["destinos"], [(d["ida"], d.get("volta") or None) for d in datas])
+    nacional = _nacional(p)
+    pares = [(o, de) for o in p["origens"] for de in p["destinos"] if o != de]
+    combos = [(par, d["ida"], d.get("volta") or None) for par in pares for d in datas][:MAX_COMBOS_SITE]
+    if cv is not None:
+        cv.antecipar([(o, de, ida, volta) for (o, de), ida, volta in combos])
     for d in datas:
-        achado = ok = None
-        if usa_cv:
-            o, ok = cv.melhor(p["origens"], p["destinos"], d["ida"], d.get("volta") or None, lambda v: _cabe(v, p))
-            achado = o and _do_comprarviagem(o, d)
-        if not ok:
-            v, ok = _google(gv, p, d)
-            achado = v and _do_google(v, d)
-        respondeu = respondeu or ok
-        if achado and (melhor is None or achado["valor"] < melhor["valor"]):
-            melhor = achado
+        achados, ok_cv = [], False
+        meus = [par for par, ida, volta in combos if (ida, volta) == (d["ida"], d.get("volta") or None)]
+        if cv is not None and meus:
+            o, ok_cv = cv.melhor(meus, d["ida"], d.get("volta") or None, lambda v: _cabe(v, p))
+            achados.append(o and _do_comprarviagem(o, d, nacional))
+        if not (nacional and ok_cv):
+            v, ok_g = _google(gv, p, d)
+            achados.append(v and _do_google(v, d))
+            respondeu = respondeu or ok_g
+        respondeu = respondeu or ok_cv
+        for achado in filter(None, achados):
+            if melhor is None or achado["valor"] < melhor["valor"]:
+                melhor = achado
     return melhor, respondeu
 
 
@@ -566,7 +576,7 @@ def _bloco(c, extra, atendentes):
             " (total %s para %d)" % (_rs(pg["valor"] * pax), pax) if pax > 1 else "",
             " · saindo de *%s*" % _aeroporto(pg["origem"]) if pg.get("origem") else "", pg.get("voo") or ""))
         if pg.get("fonte") == "comprarviagem":
-            linhas[-1] += " · via comprarviagem" + (
+            linhas[-1] += " · via comprarviagem" + (" (sem a margem do site)" if pg.get("sem_margem") else "") + (
                 "" if "google" not in pg else " · Google: %s" % _rs(pg["google"]) if pg["google"]
                 else " · Google não respondeu")
     elif ach.get("monitorar"):
