@@ -7,7 +7,10 @@ Divisao de trabalho (a IA interpreta, o codigo busca, compara e decide o alerta)
                     aeroportos, datas/janela, passageiros, valor cotado por pessoa (o CRM as vezes guarda o
                     total de 2+ pessoas), limite de paradas/conexao (nada de conexao absurda que o cliente nao
                     aceitaria), orcamento, objecao. So chama a IA de novo quando a conversa ou a cotacao mudam.
-  3. buscas      -> tarifa pagante no Google Voos (google_voos.py) e milhas no seats.aero, ja em R$ (seats_aero.py, so nos resumos).
+  3. buscas      -> tarifa pagante: trecho nacional no nosso site comprarviagem (comprarviagem.py: API sem navegador,
+                    compara ida e volta na mesma cia x trechos separados, que podem misturar cias); internacional, ou
+                    site sem resposta, no Google Voos (google_voos.py). Alerta com preco do site sai conferido no Google.
+                    Milhas no seats.aero, ja em R$ (seats_aero.py, so nos resumos).
   4. avaliar     -> durante o dia SO manda alerta em 2 casos: queda brusca em relacao ao que cotamos, ou
                     entrou no orcamento do cliente. O resto fica quieto.
   5. resumos     -> 4 por dia (09h30, 13h30, 17h30, 20h30), detalhados: todos os cards, variacao vs cotado e
@@ -37,6 +40,8 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from config import config
 from volly import Volly
 from volly_chat import VollyChat
+import comprarviagem
+import crm_regras
 import gestor_atendimento as ga
 import seats_aero
 import supabase_rest
@@ -258,25 +263,75 @@ def _cabe(v, p):
             and (v["duracao_min"] or 0) <= p["max_duracao_horas"] * 60)
 
 
-def buscar_pagante(gv, p):
-    """-> (voo mais barato que o cliente aceita ou None, o Google respondeu?). Google sem resposta (bloqueio,
-    lentidao) nao e o mesmo que "nao ha voo": o resumo diz qual dos dois."""
+def _nacional(p):
+    return all(crm_regras.eh_brasileiro(a) for a in p["origens"] + p["destinos"])
+
+
+def _datas(p):
+    return [d for d in p["datas_google"][:MAX_DATAS_GOOGLE] if d.get("ida") and d["ida"] >= dt.date.today().isoformat()]
+
+
+def _google(gv, p, d):
+    """-> (voo mais barato que o cliente aceita na data `d` ou None, o Google respondeu?)."""
+    voos = gv.buscar(p["origens"], p["destinos"], d["ida"], d.get("volta") or None)
+    return min((v for v in voos if _cabe(v, p)), key=lambda v: v["valor"], default=None), bool(voos)
+
+
+def _do_google(v, d):
+    conex = ("direto" if not v["paradas"] else "%d parada%s %s" % (
+        v["paradas"], "s" if v["paradas"] > 1 else "", "/".join(v["conexoes"])))
+    return {"valor": v["valor"], "cia": v["cia"], "data": d["ida"], "volta": d.get("volta") or None,
+            "origem": v.get("origem"), "voo": "%s saída %s, %s" % (v["cia"], v["saida"], conex), "fonte": "google"}
+
+
+def _do_comprarviagem(o, d):
+    i, v = o["ida"], o["volta"]
+    if not v:
+        voo = comprarviagem.descrever(i)
+    elif o["junto"]:
+        voo = "%s ida e volta (1 reserva): ida %s · volta %s" % (i["cia"], comprarviagem.descrever(i)[len(i["cia"]) + 1:],
+                                                               comprarviagem.descrever(v)[len(v["cia"]) + 1:])
+    else:
+        voo = "trechos separados (2 reservas): ida %s %s · volta %s %s" % (
+            comprarviagem.descrever(i), _rs(i["valor"]), comprarviagem.descrever(v), _rs(v["valor"]))
+    return {"valor": o["valor"], "cia": i["cia"] if not v or v["cia"] == i["cia"] else "%s + %s" % (i["cia"], v["cia"]),
+            "data": d["ida"], "volta": d.get("volta") or None, "origem": i["origem"], "voo": voo,
+            "fonte": "comprarviagem"}
+
+
+def buscar_pagante(gv, p, cv=None):
+    """-> (opcao mais barata que o cliente aceita ou None, alguma fonte respondeu?). Trecho nacional: nosso site
+    comprarviagem (sem bloqueio, espelha a cia); o Google so entra se o site nao responder naquela data.
+    Internacional: Google. Sem resposta (bloqueio, lentidao) nao e o mesmo que "nao ha voo": o resumo diz qual."""
     melhor, respondeu = None, False
-    for d in p["datas_google"][:MAX_DATAS_GOOGLE]:
-        if not d.get("ida") or d["ida"] < dt.date.today().isoformat():
-            continue
-        voos = gv.buscar(p["origens"], p["destinos"], d["ida"], d.get("volta") or None)
-        respondeu = respondeu or bool(voos)
-        for v in voos:
-            if _cabe(v, p) and (melhor is None or v["valor"] < melhor["valor"]):
-                melhor = dict(v, data=d["ida"], volta=d.get("volta") or None)
-    if not melhor:
-        return None, respondeu
-    conex = ("direto" if not melhor["paradas"] else "%d parada%s %s" % (
-        melhor["paradas"], "s" if melhor["paradas"] > 1 else "", "/".join(melhor["conexoes"])))
-    return {"valor": melhor["valor"], "cia": melhor["cia"], "data": melhor["data"], "volta": melhor["volta"],
-            "origem": melhor.get("origem"),
-            "voo": "%s saída %s, %s" % (melhor["cia"], melhor["saida"], conex)}, True
+    datas = _datas(p)
+    usa_cv = cv is not None and _nacional(p)
+    if usa_cv:
+        cv.antecipar(p["origens"], p["destinos"], [(d["ida"], d.get("volta") or None) for d in datas])
+    for d in datas:
+        achado = ok = None
+        if usa_cv:
+            o, ok = cv.melhor(p["origens"], p["destinos"], d["ida"], d.get("volta") or None, lambda v: _cabe(v, p))
+            achado = o and _do_comprarviagem(o, d)
+        if not ok:
+            v, ok = _google(gv, p, d)
+            achado = v and _do_google(v, d)
+        respondeu = respondeu or ok
+        if achado and (melhor is None or achado["valor"] < melhor["valor"]):
+            melhor = achado
+    return melhor, respondeu
+
+
+def conferir_google(gv, p, pag):
+    """Alerta com preco do comprarviagem: confere a mesma data no Google e mostra os dois no alerta (o site espelha a
+    cia quase sempre, mas o grupo age em cima do alerta). Nao segura o alerta: o Google mistura OTA e passagens
+    separadas e as vezes nao responde. -> valor do Google ou None se ele nao respondeu."""
+    try:
+        v, _ = _google(gv, p, {"ida": pag["data"], "volta": pag.get("volta")})
+    except Exception as erro:
+        print("conferencia no Google falhou (%s)" % type(erro).__name__)
+        return None
+    return v and v["valor"]
 
 
 def buscar_milhas(p, chave_painel):
@@ -497,9 +552,13 @@ def _bloco(c, extra, atendentes):
             _rs(pg["valor"]), " ida e volta" if pg.get("volta") else "",
             " (total %s para %d)" % (_rs(pg["valor"] * pax), pax) if pax > 1 else "",
             " · saindo de *%s*" % _aeroporto(pg["origem"]) if pg.get("origem") else "", pg.get("voo") or ""))
+        if pg.get("fonte") == "comprarviagem":
+            linhas[-1] += " · via comprarviagem" + (
+                "" if "google" not in pg else " · Google: %s" % _rs(pg["google"]) if pg["google"]
+                else " · Google não respondeu")
     elif ach.get("monitorar"):
         linhas.append("💵 *Pagante hoje:* %s" % ("nenhum voo dentro do que o cliente aceita" if ach.get("google_ok")
-                                                  else "o Google não respondeu nesta checagem"))
+                                                  else "a busca não respondeu nesta checagem"))
     linha = _linha_milhas_muse(ach.get("milhas_muse"), pax) or _linha_milhas(ach.get("milhas"), pax)
     if linha:
         linhas.append(linha)
@@ -578,7 +637,7 @@ def rodar(plano=False, agora=None, forcar=None):
     diario = estado.setdefault("_diario", {})  # dia em que a abertura / o fechamento ja foram enviados
     hoje, hora = agora.date().isoformat(), agora.strftime("%H:%M")
     tipo = resumo_devido(diario, agora) if forcar is None else forcar
-    with GoogleVoos() as gv:
+    with GoogleVoos() as gv, comprarviagem.ComprarViagem() as cv:
         for f in fichas:
             cid = f["card"]
             e = estado.setdefault(cid, {"historico": []})
@@ -599,9 +658,9 @@ def rodar(plano=False, agora=None, forcar=None):
                       "monitorar": p["monitorar"], "milhas_muse": milhas_muse.get(hashlib.sha1(str(cid).encode()).hexdigest()[:8])}
             if p["monitorar"]:
                 try:
-                    achado["pagante"], achado["google_ok"] = buscar_pagante(gv, p)
+                    achado["pagante"], achado["google_ok"] = buscar_pagante(gv, p, cv)
                 except Exception as erro:
-                    print("card %s: Google falhou (%s)" % (cid, type(erro).__name__))
+                    print("card %s: busca do pagante falhou (%s)" % (cid, type(erro).__name__))
                 if tipo and f["coluna"] == COLUNA:  # milhas so nos 4 resumos: o dado do seats.aero e cache e nao muda a cada 30 min
                     try:
                         achado["milhas"] = buscar_milhas(p, config.supabase_web_service_key)
@@ -613,6 +672,8 @@ def rodar(plano=False, agora=None, forcar=None):
                 cartoes.append({"ficha": f, "achado": achado, "e": e, "frases": frases})
             else:
                 frases += mudou(achado, e)
+            if frases and (achado["pagante"] or {}).get("fonte") == "comprarviagem":
+                achado["pagante"]["google"] = conferir_google(gv, p, achado["pagante"])
             e["coluna"] = f["coluna"]  # o ler-monitoramento expoe: fila do Muse cobre as 3 colunas
             if frases:
                 e["ultimo_alerta_em"] = agora.isoformat(timespec="minutes")

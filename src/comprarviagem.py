@@ -1,0 +1,170 @@
+"""Tarifa pagante de trechos NACIONAIS pelo nosso site comprarviagem.com.br/lfviagens (white-label da LF na Oner
+Travel). API JSON anonima, sem navegador: responde ate de IP de datacenter (VPS, Actions), onde o Google bloqueia.
+O preco e o que o site mostra (price.total) e bateu com o Google Voos/cia em 18/12/2026 (quase sempre a menos de 3%).
+
+Validado em 18/12/2026 (6 rotas):
+- Busca ida e volta trava a volta na cia da ida (escolheu LATAM na ida, a volta so lista LATAM).
+- LATAM e Gol dao desconto na ida e volta da mesma cia (REC-GRU LATAM: ida 1.050 na ida e volta x 1.150 so ida).
+- Por isso cada data compara as duas coisas: ida e volta na mesma cia (1 reserva) x cada trecho buscado so ida
+  (2 reservas, pode misturar LATAM na ida e Gol na volta). Fica o menor.
+
+Uso: com ComprarViagem() as cv: cv.antecipar(...); cv.melhor(origens, destinos, ida, volta, cabe)
+"""
+
+import concurrent.futures as cf
+import datetime as dt
+import json
+import threading
+import time
+import urllib.request
+
+API = "https://serverless.api.onertravel.com/api/flight/v1/search"
+CABECALHOS = {  # os mesmos que o site manda; token vazio = visitante anonimo
+    "Content-Type": "application/json", "Accept": "application/json, text/plain, */*", "Authorization": "Bearer ",
+    "Language": "4", "Currencie": "1", "Currency": "1", "Platform": "WEBAPP", "InstitutionId": "23",
+    "AgentId": "86911", "ApplicationAccessType": "1", "ApplicationName": "COMPRARVIAGEM", "isPackage": "false",
+    "Origin": "https://www.comprarviagem.com.br", "Referer": "https://www.comprarviagem.com.br/",
+    "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) "
+                  "Chrome/143.0.0.0 Safari/537.36"}
+FILTRO = {"maxStopsEnum": 0, "startPrice": None, "endPrice": None}
+CIAS = {"LA": "LATAM", "G3": "Gol", "AD": "Azul"}
+INTERVALO, ESTAVEL, MAX_SEGUNDOS = 3, 3, 75  # as fontes (cada cia) chegam aos poucos: para quando o total se repete
+MAX_PARES = 4  # combinacoes origem x destino por data (ex.: GRU/CGH x REC/JPA)
+SIMULTANEAS = 10  # buscas ao mesmo tempo (~3 chamadas/s): e o nosso proprio site, sem martelar
+
+
+def _post(url, corpo):
+    req = urllib.request.Request(url, json.dumps(corpo).encode(), CABECALHOS)
+    with urllib.request.urlopen(req, timeout=30) as r:
+        return json.loads(r.read())
+
+
+def _aguardar(pagina, estavel=ESTAVEL):
+    """Repete `pagina()` ate o total de voos se repetir ESTAVEL vezes. O total oscila (ja voltou 0 no meio da busca),
+    entao zero nao conta como estavel; rota sem voo nenhum devolve [] ao fim de MAX_SEGUNDOS."""
+    ultimo, iguais, r, fim = None, 0, {}, time.monotonic() + MAX_SEGUNDOS
+    while time.monotonic() < fim:
+        time.sleep(INTERVALO)
+        r = pagina()
+        n = r.get("totalFlightsCount") or 0
+        iguais = iguais + 1 if n and n == ultimo else 0
+        ultimo = n
+        if iguais >= estavel - 1:
+            break
+    return r.get("flights") or []
+
+
+def _quando(p):
+    d, h = p["date"], p["time"]
+    return dt.datetime(d["year"], d["month"], d["day"], h["hour"], h["minute"])
+
+
+def voo(v):
+    """Voo da API -> mesmo formato do google_voos (o monitor filtra os dois com a mesma regra) + chave e tarifa."""
+    j, segs = v["journey"], v["journey"].get("segments") or []
+    conexoes = [(_quando(b["departure"]) - _quando(a["destination"])) for a, b in zip(segs, segs[1:])]
+    cia = j["marketingAirline"]["iata"]
+    return {"valor": float(v["price"]["total"]), "cia": CIAS.get(cia, j["marketingAirline"]["name"].strip()),
+            "paradas": j["numberOfStops"], "saida": "%02d:%02d" % (j["departure"]["time"]["hour"],
+                                                                  j["departure"]["time"]["minute"]),
+            "duracao_min": int((_quando(j["destination"]) - _quando(j["departure"])).total_seconds() // 60),
+            "maior_conexao_min": int(max(conexoes, default=dt.timedelta()).total_seconds() // 60),
+            "conexoes": [s["destination"]["iata"] for s in segs[:-1]], "origem": j["departure"]["iata"],
+            "tarifa": (j.get("fareClass") or {}).get("airlineFareFamily"), "chave": v["key"]}
+
+
+def descrever(v):
+    conex = "direto" if not v["paradas"] else "%d parada%s %s" % (
+        v["paradas"], "s" if v["paradas"] > 1 else "", "/".join(v["conexoes"]))
+    return "%s %s %s%s" % (v["cia"], v["saida"], conex, " (%s)" % v["tarifa"].title() if v.get("tarifa") else "")
+
+
+class ComprarViagem:
+    def __init__(self):
+        self._pool = cf.ThreadPoolExecutor(SIMULTANEAS)
+        self._cache, self._trava = {}, threading.Lock()
+        self.buscas = 0  # buscas feitas na rodada (log)
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        self._pool.shutdown(wait=False, cancel_futures=True)
+
+    def _futuro(self, chave, fn, *args):
+        with self._trava:  # a mesma busca pedida por 2 cards/datas sai 1 vez so
+            if chave not in self._cache:
+                self._cache[chave] = self._pool.submit(fn, *args)
+            return self._cache[chave]
+
+    def _buscar(self, o, d, ida, volta):
+        self.buscas += 1
+        k = _post(API, {"departureDate": ida + "T00:00:00.000Z", "returnDate": volta + "T00:00:00.000Z" if volta else None,
+                        "departureStation": o, "arrivalStation": d, "paxAdtCount": 1, "paxChdCount": 0,
+                        "paxInfCount": 0})["searchKey"]
+        corpo = {"searchKey": k, "page": 1, "pageSize": 200, "filter": FILTRO, "ordinationEnum": 0}
+        return k, [voo(v) for v in _aguardar(lambda: _post(API + "/outbound", corpo))]
+
+    def _volta(self, k, chave_ida):
+        corpo = {"searchKey": k, "flightKey": chave_ida, "page": 1, "pageSize": 200, "filter": FILTRO, "ordinationEnum": 0}
+        return [voo(v) for v in _aguardar(lambda: _post(API + "/inbound", corpo), estavel=2)]  # a busca ja terminou na ida
+
+    def _busca(self, o, d, ida, volta=None):
+        return self._futuro(("busca", o, d, ida, volta), self._buscar, o, d, ida, volta)
+
+    @staticmethod
+    def _pares(origens, destinos):
+        return [(o, d) for o in origens for d in destinos if o != d][:MAX_PARES]
+
+    def antecipar(self, origens, destinos, datas):
+        """Dispara ja todas as buscas das datas de um card (correm juntas; melhor() so espera o resultado)."""
+        for ida, volta in datas:
+            for o, d in self._pares(origens, destinos):
+                self._busca(o, d, ida)
+                if volta:
+                    self._busca(d, o, volta)
+                    self._busca(o, d, ida, volta)
+
+    def melhor(self, origens, destinos, ida, volta, cabe):
+        """-> (opcao mais barata que `cabe` aceita ou None, o site respondeu?). Opcao: {valor, ida, volta (voo ou
+        None), junto (True = ida e volta na mesma reserva/cia)}. Valor por pessoa, ida + volta."""
+        pares, respondeu = self._pares(origens, destinos), False
+
+        def menor(futuros):
+            nonlocal respondeu
+            achados = []
+            for f in futuros:
+                try:
+                    achados += f.result()[1]
+                    respondeu = True
+                except Exception as erro:
+                    print("comprarviagem: busca falhou (%s)" % type(erro).__name__)
+            return min((v for v in achados if cabe(v)), key=lambda v: v["valor"], default=None)
+
+        i = menor([self._busca(o, d, ida) for o, d in pares])
+        if not volta:
+            return ({"valor": i["valor"], "ida": i, "volta": None, "junto": False} if i else None), respondeu
+        v = menor([self._busca(d, o, volta) for o, d in pares])
+        opcoes = [{"valor": round(i["valor"] + v["valor"], 2), "ida": i, "volta": v, "junto": False}] if i and v else []
+        # ida e volta na mesma busca: por cia, a ida mais barata que cabe e a volta mais barata que o site libera pra ela
+        voltas = []
+        for o, d in pares:
+            try:
+                k, idas = self._busca(o, d, ida, volta).result()
+            except Exception as erro:
+                print("comprarviagem: ida e volta falhou (%s)" % type(erro).__name__)
+                continue
+            respondeu = True
+            for cia in {x["cia"] for x in idas}:
+                ic = min((x for x in idas if x["cia"] == cia and cabe(x)), key=lambda x: x["valor"], default=None)
+                if ic:
+                    voltas.append((ic, self._futuro(("volta", k, ic["chave"]), self._volta, k, ic["chave"])))
+        for ic, f in voltas:
+            try:
+                vc = min((x for x in f.result() if cabe(x)), key=lambda x: x["valor"], default=None)
+            except Exception as erro:
+                print("comprarviagem: volta falhou (%s)" % type(erro).__name__)
+                continue
+            if vc:
+                opcoes.append({"valor": round(ic["valor"] + vc["valor"], 2), "ida": ic, "volta": vc, "junto": True})
+        return min(opcoes, key=lambda x: (x["valor"], not x["junto"]), default=None), respondeu  # empate: 1 reserva so

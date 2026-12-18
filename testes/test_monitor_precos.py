@@ -132,7 +132,7 @@ assert "📊 *Vs cotado:* R$ 2.530 → R$ 2.134 (-16%)" in ab and "📅 *Vs onte
 assert "⚠️ *Atenção:* datas da conversa" in ab and "nenhum voo dentro do que o cliente aceita" in ab
 assert "@Ana" in ab and "@Ana @Bia" in ab
 c3 = dict(c2, achado=dict(c2["achado"], google_ok=False, aviso=None))
-assert "o Google não respondeu nesta checagem" in mp.resumo([c3], "abertura", agora)
+assert "a busca não respondeu nesta checagem" in mp.resumo([c3], "abertura", agora)
 class GV:                                                                          # buscar_pagante: nao ha voo x Google mudo
     def __init__(s, voos): s.voos = voos
     def buscar(s, *a): return s.voos
