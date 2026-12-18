@@ -9,6 +9,14 @@ arquivo. Nada de nome, telefone, conversa, id real do card/cotacao Volly,
 valor cotado ou orcamento do cliente (o monitor ja tem isso no Supabase).
 Campo fora da allowlist e descartado, nao gravado.
 
+Por trecho (opcional, schema v1): `trechos` = lista de ida/volta, cada um com
+as milhas por pessoa e o milheiro da faixa de 10k do conversor da LF para ESSAS
+milhas (a extensao precifica cada trecho na propria faixa). Quando vem, a soma
+das milhas tem que bater com milhas_pp e milhas x milheiro + taxa com custo_rs_pp:
+    "trechos": [{"sentido": "ida", "origem": "NAT", "destino": "CGH",
+                 "milhas_pp": 28600, "milheiro": 17.0, "milheiro_fonte": "faixa",
+                 "milheiro_janela": "24h", "taxa_pp": 56.25, "voo": "G3 1234"}, ...]
+
 Uso:
     python3 src/gravar_cotacoes_milhas.py validar entrada.json
     python3 src/gravar_cotacoes_milhas.py gravar entrada.json
@@ -29,7 +37,12 @@ MAX_COTACOES = 60
 CAMPOS = ("card_hash", "status", "programa", "tarifa", "rota", "datas",
           "passageiros", "milhas_pp", "taxa_pp", "custo_rs_pp", "milheiro",
           "milheiro_fonte", "milheiro_janela", "dentro_dos_limites", "voos",
-          "cotado_em", "expira_em", "fonte")
+          "cotado_em", "expira_em", "fonte", "trechos")
+CAMPOS_TRECHO = ("sentido", "origem", "destino", "milhas_pp", "milheiro", "milheiro_fonte",
+                 "milheiro_janela", "taxa_pp", "voo")
+SENTIDOS = ("ida", "volta")
+FONTES_MILHEIRO = ("faixa", "geral", "override")
+JANELAS = ("24h", "7d", "30d")
 IATA = re.compile(r"^[A-Z]{3}$")
 
 
@@ -44,7 +57,47 @@ def _sanitizar(c):
                                           "destino_cotado") if k in rota}
     datas = limpa.get("datas") or {}
     limpa["datas"] = {k: datas[k] for k in ("ida", "volta", "flexivel") if k in datas}
+    if "trechos" in limpa:
+        t = limpa["trechos"]
+        limpa["trechos"] = [{k: x[k] for k in CAMPOS_TRECHO if k in x} if isinstance(x, dict) else x
+                            for x in t] if isinstance(t, list) else t
     return limpa
+
+
+def _numero(v, minimo):
+    return isinstance(v, (int, float)) and not isinstance(v, bool) and v >= minimo
+
+
+def _validar_trechos(h, c):
+    """Milhas e milheiro de cada trecho: faixa de 10k do conversor, passo de R$0,25."""
+    trechos = c["trechos"]
+    if not isinstance(trechos, list) or not 1 <= len(trechos) <= 4:
+        _erro("%s: trechos deve ser lista de 1 a 4" % h)
+    for t in trechos:
+        if not isinstance(t, dict) or t.get("sentido") not in SENTIDOS:
+            _erro("%s: trecho com sentido fora de %s" % (h, SENTIDOS))
+        if not isinstance(t.get("milhas_pp"), int) or isinstance(t["milhas_pp"], bool) or t["milhas_pp"] < 1:
+            _erro("%s: trecho %s sem milhas_pp inteiro" % (h, t["sentido"]))
+        m = t.get("milheiro")
+        if not _numero(m, 1) or m > 100 or abs(m * 4 - round(m * 4)) > 1e-6:
+            _erro("%s: trecho %s com milheiro fora do passo de R$0,25 do conversor" % (h, t["sentido"]))
+        if t.get("milheiro_fonte") not in FONTES_MILHEIRO:
+            _erro("%s: trecho %s com milheiro_fonte fora de %s" % (h, t["sentido"], FONTES_MILHEIRO))
+        if t.get("milheiro_janela", "24h") not in JANELAS:
+            _erro("%s: trecho %s com milheiro_janela fora de %s" % (h, t["sentido"], JANELAS))
+        for campo in ("origem", "destino"):
+            if campo in t and not (isinstance(t[campo], str) and IATA.match(t[campo])):
+                _erro("%s: trecho %s com %s invalido" % (h, t["sentido"], campo))
+        if "taxa_pp" in t and not _numero(t["taxa_pp"], 0):
+            _erro("%s: trecho %s com taxa_pp invalida" % (h, t["sentido"]))
+        if "voo" in t and not (isinstance(t["voo"], str) and len(t["voo"]) <= 60):
+            _erro("%s: trecho %s com voo invalido" % (h, t["sentido"]))
+    if c.get("status") == "cotado":
+        if sum(t["milhas_pp"] for t in trechos) != c["milhas_pp"]:
+            _erro("%s: soma das milhas dos trechos != milhas_pp" % h)
+        custo = sum(t["milhas_pp"] * t["milheiro"] / 1000 for t in trechos) + c["taxa_pp"]
+        if abs(custo - c["custo_rs_pp"]) > 1:
+            _erro("%s: milhas x milheiro dos trechos + taxa (R$%.2f) != custo_rs_pp" % (h, custo))
 
 
 def validar(doc):
@@ -97,6 +150,8 @@ def validar(doc):
                     _erro("%s: %s obrigatorio >= %s quando status=cotado" % (h, campo, minimo))
             if not (c.get("datas") or {}).get("ida"):
                 _erro("%s: datas.ida obrigatoria quando status=cotado" % h)
+        if "trechos" in c:
+            _validar_trechos(h, c)
         saida.append(c)
     return saida
 

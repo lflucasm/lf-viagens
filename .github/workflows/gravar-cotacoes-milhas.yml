@@ -16,7 +16,7 @@ on:
   workflow_dispatch:
     inputs:
       cotacoes:
-        description: 'JSON schema v1: {"schema":1,"cotacoes":[{...}]} (ver dados/cotacoes-milhas-muse.json)'
+        description: 'JSON schema v1: {"schema":1,"cotacoes":[{...}]} (ver dados/cotacoes-milhas-muse.json; trechos por ida/volta: docstring de src/gravar_cotacoes_milhas.py)'
         required: true
 
 permissions:
