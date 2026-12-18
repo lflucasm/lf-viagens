@@ -29,7 +29,7 @@ MAX_COTACOES = 60
 CAMPOS = ("card_hash", "status", "programa", "tarifa", "rota", "datas",
           "passageiros", "milhas_pp", "taxa_pp", "custo_rs_pp", "milheiro",
           "milheiro_fonte", "milheiro_janela", "dentro_dos_limites", "voos", "trechos",
-          "cotado_em", "expira_em", "fonte")
+          "cotado_em", "expira_em", "fonte", "preco_tipo")
 IATA = re.compile(r"^[A-Z]{3}$")
 
 
@@ -73,6 +73,9 @@ def validar(doc):
         vistos.add(h)
         if c.get("status") not in STATUS:
             _erro("%s: status fora de %s" % (h, STATUS))
+        # custo_rs_pp e PRECO DE CUSTO (milhas convertidas + taxa), nao preco
+        # de venda ao cliente; o monitor/Claude aplica a margem da LF por cima.
+        c["preco_tipo"] = "custo"
         if c.get("programa") not in PROGRAMAS:
             _erro("%s: programa fora de %s" % (h, PROGRAMAS))
         rota = c.get("rota") or {}
