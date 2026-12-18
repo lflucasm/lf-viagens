@@ -1,0 +1,435 @@
+{
+ "schema": 1,
+ "atualizado_em": "2026-12-17T20:31:00-03:00",
+ "cotacoes": [
+  {
+   "card_hash": "08c4a99a",
+   "status": "sem_opcao_nos_limites",
+   "programa": "smiles",
+   "tarifa": "Clube Smiles",
+   "rota": {
+    "origens": [
+     "NAT"
+    ],
+    "destinos": [
+     "LIM",
+     "CUZ"
+    ]
+   },
+   "datas": {
+    "ida": "2027-06-21",
+    "volta": "2027-07-04"
+   },
+   "passageiros": 2,
+   "cotado_em": "2026-12-17T10:22:00-03:00",
+   "expira_em": "2026-12-17T22:22:00-03:00",
+   "fonte": "muse-smiles-ao-vivo"
+  },
+  {
+   "card_hash": "319bf574",
+   "status": "cotado",
+   "programa": "smiles",
+   "tarifa": "Clube Smiles",
+   "rota": {
+    "origens": [
+     "SSA"
+    ],
+    "destinos": [
+     "LIM"
+    ]
+   },
+   "datas": {
+    "ida": "2027-02-25",
+    "volta": "2027-07-18"
+   },
+   "passageiros": 1,
+   "milhas_pp": 437600,
+   "taxa_pp": 651.46,
+   "custo_rs_pp": 7981.26,
+   "milheiro": 16.75,
+   "milheiro_fonte": "faixa",
+   "milheiro_janela": "24h",
+   "dentro_dos_limites": true,
+   "cotado_em": "2026-12-17T20:10:00-03:00",
+   "expira_em": "2026-12-18T08:10:00-03:00",
+   "fonte": "muse-smiles-ao-vivo"
+  },
+  {
+   "card_hash": "4f76de43",
+   "status": "cotado",
+   "programa": "smiles",
+   "tarifa": "Clube Smiles",
+   "rota": {
+    "origens": [
+     "REC"
+    ],
+    "destinos": [
+     "SCL"
+    ]
+   },
+   "datas": {
+    "ida": "2027-03-17",
+    "volta": "2027-03-27"
+   },
+   "passageiros": 2,
+   "milhas_pp": 289300,
+   "taxa_pp": 326.77,
+   "custo_rs_pp": 5123.97,
+   "milheiro": 16.5,
+   "milheiro_fonte": "faixa",
+   "milheiro_janela": "24h",
+   "dentro_dos_limites": true,
+   "cotado_em": "2026-12-17T10:22:00-03:00",
+   "expira_em": "2026-12-17T22:22:00-03:00",
+   "fonte": "muse-smiles-ao-vivo"
+  },
+  {
+   "card_hash": "5654151d",
+   "status": "sem_opcao_nos_limites",
+   "programa": "smiles",
+   "tarifa": "Clube Smiles",
+   "rota": {
+    "origens": [
+     "PET",
+     "POA"
+    ],
+    "destinos": [
+     "MCZ"
+    ]
+   },
+   "passageiros": 1,
+   "cotado_em": "2026-12-17T10:22:00-03:00",
+   "expira_em": "2026-12-17T22:22:00-03:00",
+   "fonte": "muse-smiles-ao-vivo",
+   "datas": {}
+  },
+  {
+   "card_hash": "70168cd2",
+   "status": "cotado",
+   "programa": "smiles",
+   "tarifa": "Clube Smiles",
+   "rota": {
+    "origens": [
+     "NAT"
+    ],
+    "destinos": [
+     "CGH"
+    ]
+   },
+   "datas": {
+    "ida": "2027-01-15",
+    "volta": "2027-01-24"
+   },
+   "passageiros": 3,
+   "milhas_pp": 81100,
+   "taxa_pp": 112.51,
+   "custo_rs_pp": 1478.19,
+   "milheiro": 16.75,
+   "milheiro_fonte": "faixa",
+   "milheiro_janela": "24h",
+   "dentro_dos_limites": true,
+   "cotado_em": "2026-12-17T10:22:00-03:00",
+   "expira_em": "2026-12-17T22:22:00-03:00",
+   "fonte": "muse-smiles-ao-vivo"
+  },
+  {
+   "card_hash": "894f788f",
+   "status": "cotado",
+   "programa": "smiles",
+   "tarifa": "Clube Smiles",
+   "rota": {
+    "origens": [
+     "REC"
+    ],
+    "destinos": [
+     "AMS"
+    ]
+   },
+   "datas": {
+    "ida": "2027-07-02",
+    "volta": "2027-07-14"
+   },
+   "passageiros": 1,
+   "milhas_pp": 478300,
+   "taxa_pp": 2936.33,
+   "custo_rs_pp": 10828.28,
+   "milheiro": 16.5,
+   "milheiro_fonte": "faixa",
+   "milheiro_janela": "24h",
+   "dentro_dos_limites": true,
+   "cotado_em": "2026-12-17T10:22:00-03:00",
+   "expira_em": "2026-12-17T22:22:00-03:00",
+   "fonte": "muse-smiles-ao-vivo"
+  },
+  {
+   "card_hash": "998549e2",
+   "status": "cotado",
+   "programa": "smiles",
+   "tarifa": "Clube Smiles",
+   "rota": {
+    "origens": [
+     "NAT"
+    ],
+    "destinos": [
+     "CGH"
+    ]
+   },
+   "datas": {
+    "ida": "2027-04-21",
+    "volta": "2027-04-25"
+   },
+   "passageiros": 1,
+   "milhas_pp": 57200,
+   "taxa_pp": 112.51,
+   "custo_rs_pp": 1084.91,
+   "milheiro": 17.0,
+   "milheiro_fonte": "faixa",
+   "milheiro_janela": "24h",
+   "dentro_dos_limites": true,
+   "cotado_em": "2026-12-17T10:22:00-03:00",
+   "expira_em": "2026-12-17T22:22:00-03:00",
+   "fonte": "muse-smiles-ao-vivo"
+  },
+  {
+   "card_hash": "99f313e1",
+   "status": "sem_opcao_nos_limites",
+   "programa": "smiles",
+   "tarifa": "Clube Smiles",
+   "rota": {
+    "origens": [
+     "GRU",
+     "CGH"
+    ],
+    "destinos": [
+     "STM"
+    ]
+   },
+   "datas": {
+    "ida": "2027-04-02",
+    "volta": "2027-04-10"
+   },
+   "passageiros": 1,
+   "cotado_em": "2026-12-17T20:10:00-03:00",
+   "expira_em": "2026-12-18T08:10:00-03:00",
+   "fonte": "muse-smiles-ao-vivo"
+  },
+  {
+   "card_hash": "a1467d04",
+   "status": "sem_opcao_nos_limites",
+   "programa": "smiles",
+   "tarifa": "Clube Smiles",
+   "rota": {
+    "origens": [
+     "NAT",
+     "JPA",
+     "REC"
+    ],
+    "destinos": [
+     "BSB"
+    ]
+   },
+   "datas": {
+    "ida": "2027-01-04",
+    "volta": "2027-01-08"
+   },
+   "passageiros": 3,
+   "cotado_em": "2026-12-17T10:22:00-03:00",
+   "expira_em": "2026-12-17T22:22:00-03:00",
+   "fonte": "muse-smiles-ao-vivo"
+  },
+  {
+   "card_hash": "aae4edb5",
+   "status": "cotado",
+   "programa": "smiles",
+   "tarifa": "Clube Smiles",
+   "rota": {
+    "origens": [
+     "MCZ"
+    ],
+    "destinos": [
+     "FOR"
+    ],
+    "origem_cotada": "MCZ",
+    "destino_cotado": "FOR"
+   },
+   "datas": {
+    "ida": "2027-11-06",
+    "volta": "2027-11-08",
+    "flexivel": false
+   },
+   "passageiros": 2,
+   "milhas_pp": 57800,
+   "taxa_pp": 113.78,
+   "custo_rs_pp": 1096.38,
+   "milheiro": 17.0,
+   "milheiro_fonte": "faixa",
+   "milheiro_janela": "24h",
+   "dentro_dos_limites": true,
+   "voos": "G3 1917+1990 via SSA / G3 1991+1916 via SSA",
+   "cotado_em": "2026-12-17T16:06:00-03:00",
+   "expira_em": "2026-12-18T04:06:00-03:00",
+   "fonte": "smiles_ao_vivo"
+  },
+  {
+   "card_hash": "b767876b",
+   "status": "cotado",
+   "programa": "smiles",
+   "tarifa": "Clube Smiles",
+   "rota": {
+    "origens": [
+     "NAT"
+    ],
+    "destinos": [
+     "IGU"
+    ]
+   },
+   "datas": {
+    "ida": "2027-01-22",
+    "volta": "2027-01-24"
+   },
+   "passageiros": 2,
+   "milhas_pp": 233400,
+   "taxa_pp": 97.44,
+   "custo_rs_pp": 4080.17,
+   "milheiro_fonte": "faixa",
+   "milheiro_janela": "24h",
+   "dentro_dos_limites": true,
+   "cotado_em": "2026-12-17T14:19:00-03:00",
+   "expira_em": "2026-12-18T02:19:00-03:00",
+   "fonte": "muse-smiles-ao-vivo"
+  },
+  {
+   "card_hash": "b8cc59b1",
+   "status": "cotado",
+   "programa": "smiles",
+   "tarifa": "Clube Smiles",
+   "rota": {
+    "origens": [
+     "NAT"
+    ],
+    "destinos": [
+     "CGH"
+    ]
+   },
+   "datas": {
+    "ida": "2027-06-30",
+    "volta": "2027-07-05"
+   },
+   "passageiros": 1,
+   "milhas_pp": 115300,
+   "taxa_pp": 112.51,
+   "custo_rs_pp": 2043.79,
+   "milheiro": 16.75,
+   "milheiro_fonte": "faixa",
+   "milheiro_janela": "24h",
+   "dentro_dos_limites": true,
+   "cotado_em": "2026-12-17T10:22:00-03:00",
+   "expira_em": "2026-12-17T22:22:00-03:00",
+   "fonte": "muse-smiles-ao-vivo"
+  },
+  {
+   "card_hash": "bf3d2380",
+   "status": "cotado",
+   "programa": "smiles",
+   "tarifa": "Clube Smiles",
+   "rota": {
+    "origens": [
+     "FOR"
+    ],
+    "destinos": [
+     "CGH"
+    ]
+   },
+   "datas": {
+    "ida": "2027-05-25",
+    "volta": "2027-06-01"
+   },
+   "passageiros": 1,
+   "milhas_pp": 78700,
+   "taxa_pp": 124.21,
+   "custo_rs_pp": 1449.26,
+   "milheiro": 17.0,
+   "milheiro_fonte": "faixa",
+   "milheiro_janela": "24h",
+   "dentro_dos_limites": true,
+   "cotado_em": "2026-12-17T10:22:00-03:00",
+   "expira_em": "2026-12-17T22:22:00-03:00",
+   "fonte": "muse-smiles-ao-vivo"
+  },
+  {
+   "card_hash": "c6b4eeb0",
+   "status": "sem_opcao_nos_limites",
+   "programa": "smiles",
+   "tarifa": "Clube Smiles",
+   "rota": {
+    "origens": [
+     "FOR"
+    ],
+    "destinos": [
+     "SCL"
+    ]
+   },
+   "datas": {},
+   "passageiros": 2,
+   "cotado_em": "2026-12-17T14:19:00-03:00",
+   "expira_em": "2026-12-18T02:19:00-03:00",
+   "fonte": "muse-smiles-ao-vivo"
+  },
+  {
+   "card_hash": "cd84b275",
+   "status": "cotado",
+   "programa": "smiles",
+   "tarifa": "Clube Smiles",
+   "rota": {
+    "origens": [
+     "NAT"
+    ],
+    "destinos": [
+     "SSA"
+    ]
+   },
+   "datas": {
+    "ida": "2027-02-05",
+    "volta": "2027-02-10"
+   },
+   "passageiros": 1,
+   "milhas_pp": 278500,
+   "taxa_pp": 103.88,
+   "custo_rs_pp": 4728.15,
+   "milheiro": 16.75,
+   "milheiro_fonte": "faixa",
+   "milheiro_janela": "24h",
+   "dentro_dos_limites": true,
+   "cotado_em": "2026-12-17T10:22:00-03:00",
+   "expira_em": "2026-12-17T22:22:00-03:00",
+   "fonte": "muse-smiles-ao-vivo"
+  },
+  {
+   "card_hash": "ede47763",
+   "status": "cotado",
+   "programa": "smiles",
+   "tarifa": "Clube Smiles",
+   "rota": {
+    "origens": [
+     "FOR"
+    ],
+    "destinos": [
+     "LIS",
+     "VCE"
+    ]
+   },
+   "datas": {
+    "ida": "2027-05-13",
+    "volta": "2027-05-28"
+   },
+   "passageiros": 2,
+   "milhas_pp": 299100,
+   "taxa_pp": 2015.41,
+   "custo_rs_pp": 7025.34,
+   "dentro_dos_limites": true,
+   "cotado_em": "2026-12-17T10:22:00-03:00",
+   "expira_em": "2026-12-17T22:22:00-03:00",
+   "fonte": "muse-smiles-ao-vivo"
+  }
+ ]
+}
