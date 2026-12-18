@@ -42,6 +42,9 @@ import seats_aero
 import supabase_rest
 
 TABELA = "monitor_precos"
+ARQUIVO_MILHAS_MUSE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "dados",
+                                   "cotacoes-milhas-muse.json")  # ponte gravar-cotacoes-milhas (repo publico)
+URL_MILHAS_MUSE = "https://raw.githubusercontent.com/lflucasm/lf-viagens/main/dados/cotacoes-milhas-muse.json"
 COLUNA = "Monitoramento"
 # Tambem monitoradas, mas fora dos resumos: so avisam (inclusive alta).
 COLUNAS = (COLUNA, "Proposta Enviada", "Negociação")
@@ -78,6 +81,37 @@ def _ler_estado():
     linhas = supabase_rest.select(config.supabase_web_url, config.supabase_web_service_key, TABELA,
                                   {"select": "card,estado"})
     return {l["card"]: l["estado"] for l in linhas}
+
+
+def _ler_milhas_muse():
+    """Cotacoes ao vivo de milhas do Muse por card_hash ({} se indisponivel).
+
+    Le dados/cotacoes-milhas-muse.json do checkout (repo publico, onde o
+    workflow gravar-cotacoes-milhas commita); sem o arquivo local (repo
+    privado), busca o mesmo JSON publico. O casamento card_hash -> card
+    acontece aqui dentro: sha1(card)[:8], igual ao ler-monitoramento."""
+    doc = None
+    try:
+        with open(ARQUIVO_MILHAS_MUSE, encoding="utf-8") as f:
+            doc = json.load(f)
+    except Exception:
+        try:
+            with urllib.request.urlopen(URL_MILHAS_MUSE, timeout=15) as r:
+                doc = json.loads(r.read().decode())
+        except Exception:
+            return {}
+    return {c["card_hash"]: c for c in (doc or {}).get("cotacoes", []) if c.get("card_hash")}
+
+
+def _milhas_muse_fresca(mm):
+    """Cotacao do Muse ainda valida (status cotado e dentro da validade)."""
+    if not mm or mm.get("status") != "cotado" or not mm.get("custo_rs_pp"):
+        return None
+    try:
+        expira = dt.datetime.fromisoformat(str(mm["expira_em"]).replace("Z", "+00:00"))
+    except (KeyError, ValueError):
+        return None
+    return mm if expira > dt.datetime.now(dt.timezone.utc) else None
 
 
 def _gravar_estado(estado, cards):
@@ -331,6 +365,15 @@ def avaliar(achado, ficha, e):
     mi = (achado.get("milhas") or {}).get("milhas")
     antigo = next((h for h in hist if (h.get("milhas") or {}).get("milhas")), None)
     mi_base = antigo["milhas"]["milhas"] if antigo else None
+    mm = _milhas_muse_fresca(achado.get("milhas_muse"))
+    if mm:
+        preco = mm["custo_rs_pp"]
+        orc = achado.get("orcamento")
+        if _avisar(al, "milhas_muse", preco, bool((orc and preco <= orc) or _brusca(enviado, preco))):
+            frases.append("✈️ *Milhas ao vivo (Muse):* %s por pessoa (%s milhas %s + %s de taxa)%s" % (
+                _rs(preco), _mil(mm["milhas_pp"]), mm.get("programa"), _rs(mm.get("taxa_pp") or 0),
+                " · dentro do orçamento" if orc and preco <= orc else
+                " · %+.0f%% vs o que enviamos" % _variacao(enviado, preco)[0] if enviado else ""))
     if mi and _avisar(al, "milhas", mi, _brusca(mi_base, mi, rs=None)):
         frases.append("📉 *Queda brusca em milhas:* %s → %s por pessoa (%s, %+.0f%% desde %s)" % (
             _mil(mi_base), _mil(mi), achado["milhas"].get("programa"), _variacao(mi_base, mi)[0],
@@ -416,6 +459,22 @@ def _linha_milhas(m, pax):
         " (%s)" % m["voo"] if m.get("voo") else "", "%d dias" % (h // 24) if h >= 48 else "%dh" % h)
 
 
+def _linha_milhas_muse(mm, pax):
+    mm = _milhas_muse_fresca(mm)
+    if not mm:
+        return None
+    preco = mm["custo_rs_pp"]
+    datas = (mm.get("datas") or {})
+    quando = "%s/%s" % (datas["ida"][8:10], datas["ida"][5:7]) if datas.get("ida") else "?"
+    if datas.get("volta"):
+        quando += " a %s/%s" % (datas["volta"][8:10], datas["volta"][5:7])
+    cotado = str(mm.get("cotado_em") or "")[11:16]
+    return "✈️ *Milhas ao vivo (Muse):* ≈ *%s* por pessoa%s · %s milhas %s + %s de taxa · %s%s" % (
+        _rs(preco), " (total %s para %d)" % (_rs(preco * pax), pax) if pax > 1 else "",
+        _mil(mm["milhas_pp"]), mm.get("programa"), _rs(mm.get("taxa_pp") or 0), quando,
+        " · cotado às %s" % cotado if cotado else "")
+
+
 def _bloco(c, extra, atendentes):
     """Bloco de um cliente: topicos com emoji + negrito (WhatsApp: *negrito*). `extra` = linhas do tipo de mensagem."""
     f, ach = c["ficha"], c["achado"]
@@ -441,7 +500,7 @@ def _bloco(c, extra, atendentes):
     elif ach.get("monitorar"):
         linhas.append("💵 *Pagante hoje:* %s" % ("nenhum voo dentro do que o cliente aceita" if ach.get("google_ok")
                                                   else "o Google não respondeu nesta checagem"))
-    linha = _linha_milhas(ach.get("milhas"), pax)
+    linha = _linha_milhas_muse(ach.get("milhas_muse"), pax) or _linha_milhas(ach.get("milhas"), pax)
     if linha:
         linhas.append(linha)
     if ach.get("leitura"):
@@ -488,7 +547,7 @@ def resumo(cartoes, tipo, agora, atendentes=()):
                     _rs(d["primeiro"]), _rs(d["min"]), d["min_hora"], _rs(d["max"]), _rs(d["ultimo"])))
         if ach.get("aviso"):
             extra.append("⚠️ *%s:* %s" % ("Atenção" if tipo == "abertura" else "Segue pendente", ach["aviso"]))
-        extra += [x for x in c.get("frases") or [] if "em milhas" in x]  # milhas so sao buscadas nos resumos
+        extra += [x for x in c.get("frases") or [] if "milhas" in x.lower()]  # milhas so nos resumos/alertas
         linhas += _bloco(c, [x for x in extra if x], atendentes)
     return "\n".join(linhas)
 
@@ -513,6 +572,7 @@ def rodar(plano=False, agora=None, forcar=None):
             raise
         print("aviso: sem estado (%s) - plano segue como 1a checagem" % e)
         estado = {}
+    milhas_muse = _ler_milhas_muse()
     fichas = contexto(agora)
     alertas, cartoes, mexidos = [], [], []
     diario = estado.setdefault("_diario", {})  # dia em que a abertura / o fechamento ja foram enviados
@@ -536,7 +596,7 @@ def rodar(plano=False, agora=None, forcar=None):
             achado = {"card": cid, "busca": _descrever(p), "comparavel": p["comparavel"],
                       "leitura": p["resumo"], "aviso": p["aviso"] or None, "pagante": None, "milhas": None,
                       "orcamento": p.get("orcamento_por_pessoa") or None, "passageiros": p["passageiros"],
-                      "monitorar": p["monitorar"]}
+                      "monitorar": p["monitorar"], "milhas_muse": milhas_muse.get(hashlib.sha1(str(cid).encode()).hexdigest()[:8])}
             if p["monitorar"]:
                 try:
                     achado["pagante"], achado["google_ok"] = buscar_pagante(gv, p)
@@ -553,7 +613,9 @@ def rodar(plano=False, agora=None, forcar=None):
                 cartoes.append({"ficha": f, "achado": achado, "e": e, "frases": frases})
             else:
                 frases += mudou(achado, e)
+            e["coluna"] = f["coluna"]  # o ler-monitoramento expoe: fila do Muse cobre as 3 colunas
             if frases:
+                e["ultimo_alerta_em"] = agora.isoformat(timespec="minutes")
                 alertas.append({"ficha": f, "achado": achado, "frases": frases})
             _atualizar_dia(e, hoje, hora, (achado["pagante"] or {}).get("valor"))
             hist.append({"quando": agora.isoformat(timespec="minutes"), "busca": achado["busca"],
