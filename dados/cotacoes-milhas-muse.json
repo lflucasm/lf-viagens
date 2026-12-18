@@ -1,6 +1,6 @@
 {
  "schema": 1,
- "atualizado_em": "2026-12-18T14:42:15.916928+00:00",
+ "atualizado_em": "2026-12-18T15:46:28.223343+00:00",
  "cotacoes": [
   {
    "card_hash": "08c4a99a",
@@ -31,7 +31,7 @@
    "milheiro_fonte": "faixa",
    "milheiro_janela": "24h",
    "dentro_dos_limites": true,
-   "voos": "LATAM 17:35-06:45+1 1 parada / 10:20-22:00 1 parada",
+   "voos": "LATAM 17:35-06:45+1 1 parada / 00:40-11:40 1 parada",
    "trechos": [
     {
      "sentido": "ida",
@@ -52,8 +52,61 @@
      "milheiro_janela": "24h"
     }
    ],
-   "cotado_em": "2026-12-18T10:47:00-03:00",
-   "expira_em": "2026-12-18T22:47:00-03:00",
+   "cotado_em": "2026-12-18T12:32:00-03:00",
+   "expira_em": "2026-12-19T00:32:00-03:00",
+   "fonte": "muse-latam-ao-vivo"
+  },
+  {
+   "card_hash": "25558fde",
+   "status": "cotado",
+   "programa": "latam",
+   "tarifa": "Light",
+   "rota": {
+    "origens": [
+     "FOR"
+    ],
+    "destinos": [
+     "GRU"
+    ],
+    "origem_cotada": "FOR",
+    "destino_cotado": "GRU"
+   },
+   "datas": {
+    "ida": "2027-05-04",
+    "volta": "2027-06-01",
+    "flexivel": true
+   },
+   "passageiros": 1,
+   "milhas_pp": 35059,
+   "taxa_pp": 95.71,
+   "custo_rs_pp": 1070.75,
+   "milheiro": 27.81,
+   "milheiro_fonte": "faixa",
+   "milheiro_janela": "24h",
+   "dentro_dos_limites": true,
+   "voos": "LATAM direto 08:20-11:50 / direto 10:30-14:05",
+   "trechos": [
+    {
+     "sentido": "ida",
+     "origem": "FOR",
+     "destino": "GRU",
+     "milhas_pp": 10918,
+     "milheiro": 28.5,
+     "milheiro_fonte": "faixa",
+     "milheiro_janela": "24h"
+    },
+    {
+     "sentido": "volta",
+     "origem": "GRU",
+     "destino": "FOR",
+     "milhas_pp": 24141,
+     "milheiro": 27.5,
+     "milheiro_fonte": "faixa",
+     "milheiro_janela": "24h"
+    }
+   ],
+   "cotado_em": "2026-12-18T12:32:00-03:00",
+   "expira_em": "2026-12-19T00:32:00-03:00",
    "fonte": "muse-latam-ao-vivo"
   },
   {
@@ -138,7 +191,7 @@
    "milheiro_fonte": "faixa",
    "milheiro_janela": "24h",
    "dentro_dos_limites": true,
-   "voos": "LATAM 02:15-11:00 1 parada / 08:40-17:30 1 parada",
+   "voos": "LATAM 03:40-13:40 1 parada / 08:45-17:10 1 parada",
    "trechos": [
     {
      "sentido": "ida",
@@ -159,8 +212,8 @@
      "milheiro_janela": "24h"
     }
    ],
-   "cotado_em": "2026-12-18T10:47:00-03:00",
-   "expira_em": "2026-12-18T22:47:00-03:00",
+   "cotado_em": "2026-12-18T12:32:00-03:00",
+   "expira_em": "2026-12-19T00:32:00-03:00",
    "fonte": "muse-latam-ao-vivo"
   },
   {
@@ -410,7 +463,7 @@
     "destinos": [
      "BSB"
     ],
-    "origem_cotada": "JPA",
+    "origem_cotada": "REC",
     "destino_cotado": "BSB"
    },
    "datas": {
@@ -419,20 +472,20 @@
     "flexivel": false
    },
    "passageiros": 3,
-   "milhas_pp": 117683,
-   "taxa_pp": 91.14,
-   "custo_rs_pp": 3161.78,
-   "milheiro": 26.09,
+   "milhas_pp": 116227,
+   "taxa_pp": 97.89,
+   "custo_rs_pp": 3159.82,
+   "milheiro": 26.34,
    "milheiro_fonte": "faixa",
    "milheiro_janela": "24h",
    "dentro_dos_limites": true,
-   "voos": "LATAM direto 04:15-07:10 / direto 08:20-11:00",
+   "voos": "LATAM direto 08:00-10:50 / direto 11:20-14:00",
    "trechos": [
     {
      "sentido": "ida",
-     "origem": "JPA",
+     "origem": "REC",
      "destino": "BSB",
-     "milhas_pp": 74163,
+     "milhas_pp": 84203,
      "milheiro": 26,
      "milheiro_fonte": "faixa",
      "milheiro_janela": "24h"
@@ -440,15 +493,15 @@
     {
      "sentido": "volta",
      "origem": "BSB",
-     "destino": "JPA",
-     "milhas_pp": 43520,
-     "milheiro": 26.25,
+     "destino": "REC",
+     "milhas_pp": 32024,
+     "milheiro": 27.25,
      "milheiro_fonte": "faixa",
      "milheiro_janela": "24h"
     }
    ],
-   "cotado_em": "2026-12-18T10:32:00-03:00",
-   "expira_em": "2026-12-18T22:32:00-03:00",
+   "cotado_em": "2026-12-18T12:32:00-03:00",
+   "expira_em": "2026-12-19T00:32:00-03:00",
    "fonte": "muse-latam-ao-vivo"
   },
   {
