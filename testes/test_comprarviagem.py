@@ -83,3 +83,17 @@ blo = lambda pg: "\n".join(mp._bloco({"ficha": {"cliente": "C"}, "achado": {"pag
 assert "via comprarviagem" in blo(pg) and "Google" not in blo(pg)
 assert "via comprarviagem · Google: R$ 955" in blo(dict(pg, google=955.0)) and "Google não respondeu" in blo(dict(pg, google=None))
 print("ok")
+
+# site no maximo a cada 2h por card; resumo sempre busca de novo; busca mudou = busca de novo
+import datetime as dt
+t = dt.datetime(2026, 12, 18, 10, 0, tzinfo=mp.ga.BRT)
+pg2 = {"valor": 930.0, "fonte": "comprarviagem", "buscado_em": t.isoformat(timespec="minutes"), "busca": "B", "google": 950.0}
+e2 = {"historico": [{"pagante": pg2}]}
+r2 = mp.preco_recente(e2, "B", t + dt.timedelta(minutes=90), None)
+assert r2["valor"] == 930.0 and "google" not in r2
+assert mp.preco_recente(e2, "B", t + dt.timedelta(hours=2), None) is None
+assert mp.preco_recente(e2, "B", t + dt.timedelta(minutes=30), "tarde") is None
+assert mp.preco_recente(e2, "outra", t + dt.timedelta(minutes=30), None) is None
+assert mp.preco_recente({"historico": [{"pagante": dict(pg2, fonte="google")}]}, "B", t, None) is None
+assert mp.preco_recente({"historico": [{"pagante": None}]}, "B", t, None) is None and mp.preco_recente({}, "B", t, None) is None
+print("ok refresco")

@@ -70,6 +70,9 @@ RESUMOS = (("abertura", dt.time(9, 30), dt.timedelta(hours=3, minutes=30), "☀�
            ("fim_tarde", dt.time(17, 30), dt.timedelta(hours=2), "🌇 *MONITORAMENTO · FINAL DA TARDE*"),
            ("fechamento", dt.time(20, 30), dt.timedelta(hours=1), "🌙 *MONITORAMENTO · FECHAMENTO DO DIA*"))
 MAX_DATAS_GOOGLE = 3
+# Nosso site (comprarviagem) e consultado no maximo a cada 2h por card, e sempre nos 4 resumos: menos buscas, sem
+# chamar atencao (pedido do Lucas, 18/12). Entre uma e outra, as rodadas de 30 min reaproveitam o ultimo preco dele.
+REFRESCO_SITE = dt.timedelta(hours=2)
 
 
 def _rs(v):
@@ -320,6 +323,16 @@ def buscar_pagante(gv, p, cv=None):
         if achado and (melhor is None or achado["valor"] < melhor["valor"]):
             melhor = achado
     return melhor, respondeu
+
+
+def preco_recente(e, busca, agora, tipo):
+    """Ultimo pagante do comprarviagem deste card, se tem menos de REFRESCO_SITE e a busca nao mudou; None = buscar."""
+    ult = ((e.get("historico") or [{}])[-1].get("pagante")) or {}
+    if tipo or ult.get("fonte") != "comprarviagem" or not ult.get("buscado_em") or ult.get("busca") != busca:
+        return None
+    if agora - dt.datetime.fromisoformat(ult["buscado_em"]) >= REFRESCO_SITE:
+        return None
+    return {k: v for k, v in ult.items() if k != "google"}  # a conferencia no Google vale so para o alerta daquela vez
 
 
 def conferir_google(gv, p, pag):
@@ -657,10 +670,16 @@ def rodar(plano=False, agora=None, forcar=None):
                       "orcamento": p.get("orcamento_por_pessoa") or None, "passageiros": p["passageiros"],
                       "monitorar": p["monitorar"], "milhas_muse": milhas_muse.get(hashlib.sha1(str(cid).encode()).hexdigest()[:8])}
             if p["monitorar"]:
-                try:
-                    achado["pagante"], achado["google_ok"] = buscar_pagante(gv, p, cv)
-                except Exception as erro:
-                    print("card %s: busca do pagante falhou (%s)" % (cid, type(erro).__name__))
+                recente = preco_recente(e, achado["busca"], agora, tipo)
+                if recente:
+                    achado["pagante"], achado["google_ok"] = recente, True
+                else:
+                    try:
+                        achado["pagante"], achado["google_ok"] = buscar_pagante(gv, p, cv)
+                    except Exception as erro:
+                        print("card %s: busca do pagante falhou (%s)" % (cid, type(erro).__name__))
+                    if (achado["pagante"] or {}).get("fonte") == "comprarviagem":
+                        achado["pagante"].update(buscado_em=agora.isoformat(timespec="minutes"), busca=achado["busca"])
                 if tipo and f["coluna"] == COLUNA:  # milhas so nos 4 resumos: o dado do seats.aero e cache e nao muda a cada 30 min
                     try:
                         achado["milhas"] = buscar_milhas(p, config.supabase_web_service_key)

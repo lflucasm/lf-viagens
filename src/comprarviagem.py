@@ -14,6 +14,7 @@ Uso: com ComprarViagem() as cv: cv.antecipar(...); cv.melhor(origens, destinos, 
 import concurrent.futures as cf
 import datetime as dt
 import json
+import random
 import threading
 import time
 import urllib.request
@@ -28,9 +29,12 @@ CABECALHOS = {  # os mesmos que o site manda; token vazio = visitante anonimo
                   "Chrome/143.0.0.0 Safari/537.36"}
 FILTRO = {"maxStopsEnum": 0, "startPrice": None, "endPrice": None}
 CIAS = {"LA": "LATAM", "G3": "Gol", "AD": "Azul"}
-INTERVALO, ESTAVEL, MAX_SEGUNDOS = 3, 3, 75  # as fontes (cada cia) chegam aos poucos: para quando o total se repete
+INTERVALO, ESTAVEL, MAX_SEGUNDOS = 4, 3, 90  # as fontes (cada cia) chegam aos poucos: para quando o total se repete
 MAX_PARES = 4  # combinacoes origem x destino por data (ex.: GRU/CGH x REC/JPA)
-SIMULTANEAS = 10  # buscas ao mesmo tempo (~3 chamadas/s): e o nosso proprio site, sem martelar
+# Ritmo de gente, nao de robo (pedido do Lucas, 18/12): e o nosso proprio site e nao pode chamar atencao.
+# No maximo 2 buscas abertas ao mesmo tempo, cada uma comecando 8-14 s depois da anterior (~0,5 chamada/s no total).
+SIMULTANEAS, ESPACO_MIN, ESPACO_MAX = 2, 8, 14
+ORCAMENTO_RODADA = 18 * 60  # passou disso na rodada, nao abre busca nova (o card cai no Google): o job tem 30 min
 
 
 def _post(url, corpo):
@@ -82,6 +86,8 @@ def descrever(v):
 class ComprarViagem:
     def __init__(self):
         self._pool = cf.ThreadPoolExecutor(SIMULTANEAS)
+        self._inicio = self._ultima = time.monotonic() - ESPACO_MAX
+        self._fila = threading.Lock()
         self._cache, self._trava = {}, threading.Lock()
         self.buscas = self.falhas = self.vazias = 0  # contadores da rodada (o log do repo publico so mostra numeros)
 
@@ -105,7 +111,18 @@ class ComprarViagem:
             self.falhas += 1
             raise
 
+    def _vez(self):
+        """Espera a vez de abrir uma busca: espaco aleatorio desde a anterior e teto de tempo da rodada."""
+        with self._fila:
+            espera = self._ultima + random.uniform(ESPACO_MIN, ESPACO_MAX) - time.monotonic()
+            if espera > 0:
+                time.sleep(espera)
+            if time.monotonic() - self._inicio > ORCAMENTO_RODADA:
+                raise TimeoutError("tempo da rodada esgotado")
+            self._ultima = time.monotonic()
+
     def _buscar_uma(self, o, d, ida, volta):
+        self._vez()
         k = _post(API, {"departureDate": ida + "T00:00:00.000Z", "returnDate": volta + "T00:00:00.000Z" if volta else None,
                         "departureStation": o, "arrivalStation": d, "paxAdtCount": 1, "paxChdCount": 0,
                         "paxInfCount": 0})["searchKey"]
@@ -115,6 +132,7 @@ class ComprarViagem:
         return k, voos
 
     def _volta(self, k, chave_ida):
+        self._vez()
         corpo = {"searchKey": k, "flightKey": chave_ida, "page": 1, "pageSize": 200, "filter": FILTRO, "ordinationEnum": 0}
         return [voo(v) for v in _aguardar(lambda: _post(API + "/inbound", corpo), estavel=2)]  # a busca ja terminou na ida
 
