@@ -1,0 +1,53 @@
+name: Gravar cotações de milhas do Muse
+
+# Ponte Muse -> monitor (repo publico, disparos ilimitados): o Muse pesquisa
+# milhas ao vivo (Smiles/LATAM/Azul) nos cards em Monitoramento/Proposta
+# Enviada/Negociacao, converte pelo conversor da LF (felip-ai 24h, faixas de
+# 10 mil) e dispara este workflow com o JSON schema v1. Aqui valida, sanitiza
+# (allowlist estrita) e commita dados/cotacoes-milhas-muse.json; o monitor de
+# voos le o arquivo, casa card_hash -> card internamente e repassa nos alertas
+# do grupo do time.
+# SEM informacao sensivel de cliente: so card_hash anonimizado, rota, datas,
+# passageiros, programa, milhas, taxa, custo convertido, milheiro/fonte/janela,
+# timestamps e status. Nada de nome/telefone/conversa/id real/cotado/orcamento.
+# Sem segredos: este workflow nao usa nenhum secret.
+
+on:
+  workflow_dispatch:
+    inputs:
+      cotacoes:
+        description: 'JSON schema v1: {"schema":1,"cotacoes":[{...}]} (ver dados/cotacoes-milhas-muse.json)'
+        required: true
+
+permissions:
+  contents: write
+
+concurrency:
+  group: gravar-cotacoes-milhas
+  cancel-in-progress: false
+
+jobs:
+  gravar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      COTACOES: ${{ inputs.cotacoes }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Validar, sanitizar e gravar espelho JSON
+        run: |
+          printf '%s' "$COTACOES" > /tmp/cotacoes.json
+          python3 src/gravar_cotacoes_milhas.py gravar /tmp/cotacoes.json
+
+      - name: Commitar espelho versionado
+        run: |
+          if git diff --quiet -- dados/cotacoes-milhas-muse.json; then
+            echo "sem mudanca no espelho"
+            exit 0
+          fi
+          git config user.name "ponte-milhas-muse"
+          git config user.email "actions@github.com"
+          git add dados/cotacoes-milhas-muse.json
+          git commit -m "Cotações de milhas do Muse ($(date -u +%Y-%m-%dT%H:%MZ))"
+          git push
