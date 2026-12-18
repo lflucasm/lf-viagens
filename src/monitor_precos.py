@@ -687,7 +687,9 @@ def rodar(plano=False, agora=None, forcar=None):
     # so numeros passam no log do repo publico (sitecustomize): cards, com pagante, com milhas, com milhas em R$
     for n in (len(fichas), sum(1 for c in mexidos if estado[c]["historico"][-1]["pagante"]),
               sum(1 for c in mexidos if (estado[c]["historico"][-1]["milhas"] or {}).get("milhas")),
-              sum(1 for c in mexidos if (estado[c]["historico"][-1]["milhas"] or {}).get("reais"))):
+              sum(1 for c in mexidos if (estado[c]["historico"][-1]["milhas"] or {}).get("reais")),
+              sum(1 for c in mexidos if (estado[c]["historico"][-1]["pagante"] or {}).get("fonte") == "comprarviagem"),
+              cv.buscas, cv.falhas, cv.vazias):  # + pagantes do comprarviagem, buscas no site, falhas, vazias
         print(n)
     if tipo:  # o resumo cobre os alertas de Monitoramento; os das outras etapas saem junto, em mensagem propria
         alertas = [a for a in alertas if a["ficha"]["coluna"] != COLUNA]

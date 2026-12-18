@@ -48,8 +48,10 @@ with CV(buscas, {}) as cv:                                                      
     assert o["valor"] == 590 and o["volta"] is None
 with CV(buscas, {}, falha={("AAA", "BBB", None)}) as cv:                            # site fora: nao respondeu
     assert cv.melhor(["AAA"], ["BBB"], "2027-03-15", None, tudo) == (None, False)
-with CV({("AAA", "BBB", None): []}, {}) as cv:                                      # respondeu, mas sem voo
-    assert cv.melhor(["AAA"], ["BBB"], "2027-03-15", None, tudo) == (None, True)
+with CV({("AAA", "BBB", None): [V("i1", "Gol", 590, paradas=3)]}, {}) as cv:        # respondeu, nada cabe
+    assert cv.melhor(["AAA"], ["BBB"], "2027-03-15", None, lambda x: x["paradas"] < 2) == (None, True)
+with CV({("AAA", "BBB", None): []}, {}) as cv:                                      # vazia: o Google confere
+    assert cv.melhor(["AAA"], ["BBB"], "2027-03-15", None, tudo) == (None, False)
 
 # monitor: nacional vai no comprarviagem; Google so se o site nao responder; internacional so Google
 class GV:

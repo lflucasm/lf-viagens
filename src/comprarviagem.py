@@ -83,7 +83,7 @@ class ComprarViagem:
     def __init__(self):
         self._pool = cf.ThreadPoolExecutor(SIMULTANEAS)
         self._cache, self._trava = {}, threading.Lock()
-        self.buscas = 0  # buscas feitas na rodada (log)
+        self.buscas = self.falhas = self.vazias = 0  # contadores da rodada (o log do repo publico so mostra numeros)
 
     def __enter__(self):
         return self
@@ -99,11 +99,20 @@ class ComprarViagem:
 
     def _buscar(self, o, d, ida, volta):
         self.buscas += 1
+        try:
+            return self._buscar_uma(o, d, ida, volta)
+        except Exception:
+            self.falhas += 1
+            raise
+
+    def _buscar_uma(self, o, d, ida, volta):
         k = _post(API, {"departureDate": ida + "T00:00:00.000Z", "returnDate": volta + "T00:00:00.000Z" if volta else None,
                         "departureStation": o, "arrivalStation": d, "paxAdtCount": 1, "paxChdCount": 0,
                         "paxInfCount": 0})["searchKey"]
         corpo = {"searchKey": k, "page": 1, "pageSize": 200, "filter": FILTRO, "ordinationEnum": 0}
-        return k, [voo(v) for v in _aguardar(lambda: _post(API + "/outbound", corpo))]
+        voos = [voo(v) for v in _aguardar(lambda: _post(API + "/outbound", corpo))]
+        self.vazias += not voos
+        return k, voos
 
     def _volta(self, k, chave_ida):
         corpo = {"searchKey": k, "flightKey": chave_ida, "page": 1, "pageSize": 200, "filter": FILTRO, "ordinationEnum": 0}
@@ -135,8 +144,9 @@ class ComprarViagem:
             achados = []
             for f in futuros:
                 try:
-                    achados += f.result()[1]
-                    respondeu = True
+                    voos = f.result()[1]
+                    achados += voos
+                    respondeu = respondeu or bool(voos)  # vazia = o site nao respondeu a tempo: o Google confere
                 except Exception as erro:
                     print("comprarviagem: busca falhou (%s)" % type(erro).__name__)
             return min((v for v in achados if cabe(v)), key=lambda v: v["valor"], default=None)
@@ -154,7 +164,7 @@ class ComprarViagem:
             except Exception as erro:
                 print("comprarviagem: ida e volta falhou (%s)" % type(erro).__name__)
                 continue
-            respondeu = True
+            respondeu = respondeu or bool(idas)
             for cia in {x["cia"] for x in idas}:
                 ic = min((x for x in idas if x["cia"] == cia and cabe(x)), key=lambda x: x["valor"], default=None)
                 if ic:
