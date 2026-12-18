@@ -1,6 +1,6 @@
 {
  "schema": 1,
- "atualizado_em": "2026-12-18T15:46:28.223343+00:00",
+ "atualizado_em": "2026-12-18T16:05:19.965036+00:00",
  "cotacoes": [
   {
    "card_hash": "08c4a99a",
@@ -54,7 +54,8 @@
    ],
    "cotado_em": "2026-12-18T12:32:00-03:00",
    "expira_em": "2026-12-19T00:32:00-03:00",
-   "fonte": "muse-latam-ao-vivo"
+   "fonte": "muse-latam-ao-vivo",
+   "preco_tipo": "custo"
   },
   {
    "card_hash": "25558fde",
@@ -107,7 +108,8 @@
    ],
    "cotado_em": "2026-12-18T12:32:00-03:00",
    "expira_em": "2026-12-19T00:32:00-03:00",
-   "fonte": "muse-latam-ao-vivo"
+   "fonte": "muse-latam-ao-vivo",
+   "preco_tipo": "custo"
   },
   {
    "card_hash": "319bf574",
@@ -160,7 +162,8 @@
    ],
    "cotado_em": "2026-12-18T10:47:00-03:00",
    "expira_em": "2026-12-18T22:47:00-03:00",
-   "fonte": "muse-smiles-ao-vivo"
+   "fonte": "muse-smiles-ao-vivo",
+   "preco_tipo": "custo"
   },
   {
    "card_hash": "4f76de43",
@@ -214,7 +217,8 @@
    ],
    "cotado_em": "2026-12-18T12:32:00-03:00",
    "expira_em": "2026-12-19T00:32:00-03:00",
-   "fonte": "muse-latam-ao-vivo"
+   "fonte": "muse-latam-ao-vivo",
+   "preco_tipo": "custo"
   },
   {
    "card_hash": "5654151d",
@@ -258,7 +262,8 @@
    ],
    "cotado_em": "2026-12-18T10:32:00-03:00",
    "expira_em": "2026-12-18T22:32:00-03:00",
-   "fonte": "muse-latam-ao-vivo"
+   "fonte": "muse-latam-ao-vivo",
+   "preco_tipo": "custo"
   },
   {
    "card_hash": "70168cd2",
@@ -340,7 +345,8 @@
    ],
    "cotado_em": "2026-12-18T10:47:00-03:00",
    "expira_em": "2026-12-18T22:47:00-03:00",
-   "fonte": "muse-latam-ao-vivo"
+   "fonte": "muse-latam-ao-vivo",
+   "preco_tipo": "custo"
   },
   {
    "card_hash": "998549e2",
@@ -393,7 +399,8 @@
    ],
    "cotado_em": "2026-12-18T10:32:00-03:00",
    "expira_em": "2026-12-18T22:32:00-03:00",
-   "fonte": "muse-smiles-ao-vivo"
+   "fonte": "muse-smiles-ao-vivo",
+   "preco_tipo": "custo"
   },
   {
    "card_hash": "99f313e1",
@@ -447,7 +454,8 @@
    ],
    "cotado_em": "2026-12-18T10:32:00-03:00",
    "expira_em": "2026-12-18T22:32:00-03:00",
-   "fonte": "muse-latam-ao-vivo"
+   "fonte": "muse-latam-ao-vivo",
+   "preco_tipo": "custo"
   },
   {
    "card_hash": "a1467d04",
@@ -502,7 +510,8 @@
    ],
    "cotado_em": "2026-12-18T12:32:00-03:00",
    "expira_em": "2026-12-19T00:32:00-03:00",
-   "fonte": "muse-latam-ao-vivo"
+   "fonte": "muse-latam-ao-vivo",
+   "preco_tipo": "custo"
   },
   {
    "card_hash": "aae4edb5",
@@ -588,7 +597,8 @@
    ],
    "cotado_em": "2026-12-18T10:32:00-03:00",
    "expira_em": "2026-12-18T22:32:00-03:00",
-   "fonte": "muse-latam-ao-vivo"
+   "fonte": "muse-latam-ao-vivo",
+   "preco_tipo": "custo"
   },
   {
    "card_hash": "b8cc59b1",
@@ -641,7 +651,8 @@
    ],
    "cotado_em": "2026-12-18T10:32:00-03:00",
    "expira_em": "2026-12-18T22:32:00-03:00",
-   "fonte": "muse-smiles-ao-vivo"
+   "fonte": "muse-smiles-ao-vivo",
+   "preco_tipo": "custo"
   },
   {
    "card_hash": "bf3d2380",
@@ -694,7 +705,8 @@
    ],
    "cotado_em": "2026-12-18T10:32:00-03:00",
    "expira_em": "2026-12-18T22:32:00-03:00",
-   "fonte": "muse-smiles-ao-vivo"
+   "fonte": "muse-smiles-ao-vivo",
+   "preco_tipo": "custo"
   },
   {
    "card_hash": "c6b4eeb0",
@@ -766,7 +778,8 @@
    ],
    "cotado_em": "2026-12-18T10:32:00-03:00",
    "expira_em": "2026-12-18T22:32:00-03:00",
-   "fonte": "muse-latam-ao-vivo"
+   "fonte": "muse-latam-ao-vivo",
+   "preco_tipo": "custo"
   },
   {
    "card_hash": "ede47763",
@@ -820,7 +833,8 @@
    ],
    "cotado_em": "2026-12-18T10:47:00-03:00",
    "expira_em": "2026-12-18T22:47:00-03:00",
-   "fonte": "muse-latam-ao-vivo"
+   "fonte": "muse-latam-ao-vivo",
+   "preco_tipo": "custo"
   }
  ]
 }
