@@ -1,6 +1,6 @@
 {
  "schema": 1,
- "atualizado_em": "2026-12-18T16:05:19.965036+00:00",
+ "atualizado_em": "2026-12-18T20:19:59.277013+00:00",
  "cotacoes": [
   {
    "card_hash": "08c4a99a",
@@ -80,12 +80,12 @@
    "passageiros": 1,
    "milhas_pp": 35059,
    "taxa_pp": 95.71,
-   "custo_rs_pp": 1070.75,
-   "milheiro": 27.81,
+   "custo_rs_pp": 1076.78,
+   "milheiro": 27.98,
    "milheiro_fonte": "faixa",
    "milheiro_janela": "24h",
    "dentro_dos_limites": true,
-   "voos": "LATAM direto 08:20-11:50 / direto 10:30-14:05",
+   "voos": "LATAM direto 20:55-00:30+1 / direto 00:05-03:20",
    "trechos": [
     {
      "sentido": "ida",
@@ -101,13 +101,13 @@
      "origem": "GRU",
      "destino": "FOR",
      "milhas_pp": 24141,
-     "milheiro": 27.5,
+     "milheiro": 27.75,
      "milheiro_fonte": "faixa",
      "milheiro_janela": "24h"
     }
    ],
-   "cotado_em": "2026-12-18T12:32:00-03:00",
-   "expira_em": "2026-12-19T00:32:00-03:00",
+   "cotado_em": "2026-12-18T17:11:00-03:00",
+   "expira_em": "2026-12-19T05:11:00-03:00",
    "fonte": "muse-latam-ao-vivo",
    "preco_tipo": "custo"
   },
@@ -268,31 +268,56 @@
   {
    "card_hash": "70168cd2",
    "status": "cotado",
-   "programa": "smiles",
-   "tarifa": "Clube Smiles",
+   "programa": "latam",
+   "tarifa": "Light",
    "rota": {
     "origens": [
      "NAT"
     ],
     "destinos": [
      "CGH"
-    ]
+    ],
+    "origem_cotada": "NAT",
+    "destino_cotado": "CGH"
    },
    "datas": {
-    "ida": "2027-01-15",
-    "volta": "2027-01-24"
+    "ida": "2027-06-01",
+    "volta": "2027-06-08",
+    "flexivel": true
    },
    "passageiros": 3,
-   "milhas_pp": 81100,
+   "milhas_pp": 35632,
    "taxa_pp": 112.51,
-   "custo_rs_pp": 1478.19,
-   "milheiro": 16.75,
+   "custo_rs_pp": 1111.72,
+   "milheiro": 28.04,
    "milheiro_fonte": "faixa",
    "milheiro_janela": "24h",
    "dentro_dos_limites": true,
-   "cotado_em": "2026-12-17T10:22:00-03:00",
-   "expira_em": "2026-12-17T22:22:00-03:00",
-   "fonte": "muse-smiles-ao-vivo"
+   "voos": "LATAM 16:15-22:20 1 parada / 18:10-23:55 1 parada",
+   "trechos": [
+    {
+     "sentido": "ida",
+     "origem": "NAT",
+     "destino": "CGH",
+     "milhas_pp": 13899,
+     "milheiro": 28.5,
+     "milheiro_fonte": "faixa",
+     "milheiro_janela": "24h"
+    },
+    {
+     "sentido": "volta",
+     "origem": "CGH",
+     "destino": "NAT",
+     "milhas_pp": 21733,
+     "milheiro": 27.75,
+     "milheiro_fonte": "faixa",
+     "milheiro_janela": "24h"
+    }
+   ],
+   "cotado_em": "2026-12-18T17:11:00-03:00",
+   "expira_em": "2026-12-19T05:11:00-03:00",
+   "fonte": "muse-latam-ao-vivo",
+   "preco_tipo": "custo"
   },
   {
    "card_hash": "894f788f",
@@ -805,19 +830,19 @@
    "passageiros": 2,
    "milhas_pp": 164771,
    "taxa_pp": 409.44,
-   "custo_rs_pp": 4761.05,
-   "milheiro": 26.41,
+   "custo_rs_pp": 4753.35,
+   "milheiro": 26.36,
    "milheiro_fonte": "faixa",
    "milheiro_janela": "24h",
    "dentro_dos_limites": true,
-   "voos": "LATAM 13:25-04:45+1 1 parada / 09:25-20:50 1 parada",
+   "voos": "LATAM 17:05-12:25+1 1 parada / 09:25-20:50 1 parada",
    "trechos": [
     {
      "sentido": "ida",
      "origem": "FOR",
      "destino": "LIS",
      "milhas_pp": 74696,
-     "milheiro": 26,
+     "milheiro": 26.5,
      "milheiro_fonte": "faixa",
      "milheiro_janela": "24h"
     },
@@ -826,13 +851,13 @@
      "origem": "LIS",
      "destino": "FOR",
      "milhas_pp": 90075,
-     "milheiro": 26.75,
+     "milheiro": 26.25,
      "milheiro_fonte": "faixa",
      "milheiro_janela": "24h"
     }
    ],
-   "cotado_em": "2026-12-18T10:47:00-03:00",
-   "expira_em": "2026-12-18T22:47:00-03:00",
+   "cotado_em": "2026-12-18T17:11:00-03:00",
+   "expira_em": "2026-12-19T05:11:00-03:00",
    "fonte": "muse-latam-ao-vivo",
    "preco_tipo": "custo"
   }
