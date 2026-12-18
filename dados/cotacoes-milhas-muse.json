@@ -1,6 +1,6 @@
 {
  "schema": 1,
- "atualizado_em": "2026-12-18T20:19:59.277013+00:00",
+ "atualizado_em": "2026-12-18T22:01:27.739790+00:00",
  "cotacoes": [
   {
    "card_hash": "08c4a99a",
@@ -268,55 +268,55 @@
   {
    "card_hash": "70168cd2",
    "status": "cotado",
-   "programa": "latam",
-   "tarifa": "Light",
+   "programa": "smiles",
+   "tarifa": "Clube Smiles",
    "rota": {
     "origens": [
      "NAT"
     ],
     "destinos": [
-     "CGH"
+     "GRU"
     ],
     "origem_cotada": "NAT",
-    "destino_cotado": "CGH"
+    "destino_cotado": "GRU"
    },
    "datas": {
-    "ida": "2027-06-01",
-    "volta": "2027-06-08",
+    "ida": "2027-06-07",
+    "volta": "2027-06-14",
     "flexivel": true
    },
    "passageiros": 3,
-   "milhas_pp": 35632,
-   "taxa_pp": 112.51,
-   "custo_rs_pp": 1111.72,
-   "milheiro": 28.04,
+   "milhas_pp": 57000,
+   "taxa_pp": 84.01,
+   "custo_rs_pp": 1038.77,
+   "milheiro": 16.75,
    "milheiro_fonte": "faixa",
    "milheiro_janela": "24h",
    "dentro_dos_limites": true,
-   "voos": "LATAM 16:15-22:20 1 parada / 18:10-23:55 1 parada",
+   "voos": "GOL G3 1711+1459 via BSB 16:45-22:35 / G3 1458+1714 via BSB 18:40-00:25+1",
    "trechos": [
     {
      "sentido": "ida",
      "origem": "NAT",
-     "destino": "CGH",
-     "milhas_pp": 13899,
-     "milheiro": 28.5,
+     "destino": "GRU",
+     "milhas_pp": 28500,
+     "milheiro": 16.75,
      "milheiro_fonte": "faixa",
      "milheiro_janela": "24h"
     },
     {
      "sentido": "volta",
-     "origem": "CGH",
+     "origem": "GRU",
      "destino": "NAT",
-     "milhas_pp": 21733,
-     "milheiro": 27.75,
+     "milhas_pp": 28500,
+     "milheiro": 16.75,
      "milheiro_fonte": "faixa",
      "milheiro_janela": "24h"
     }
    ],
-   "cotado_em": "2026-12-18T17:11:00-03:00",
-   "expira_em": "2026-12-19T05:11:00-03:00",
-   "fonte": "muse-latam-ao-vivo",
+   "cotado_em": "2026-12-18T18:52:00-03:00",
+   "expira_em": "2026-12-19T06:52:00-03:00",
+   "fonte": "muse-smiles-ao-vivo",
    "preco_tipo": "custo"
   },
   {
