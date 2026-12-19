@@ -22,6 +22,7 @@ ICONE = {
     "horario_alterado": "🟠", "data_alterada": "🟠", "rota_alterada": "🟠",
     "em_contingencia": "🟠", "atraso": "🟡", "reembolso": "🟡",
     "ausente_na_companhia": "🔴", "status_desconhecido": "🟡",
+    "link_errado_crm": "🟡",   # erro de cadastro da venda, nao mudanca de voo
     # amarelo de proposito: nao e mudanca confirmada, e "as fontes discordam,
     # confira". Tratar como laranja daria a uma duvida o mesmo peso de um voo
     # que a companhia realmente mexeu.
@@ -51,6 +52,7 @@ ROTULO = {
     "trecho_cancelado": "Trecho cancelado",
     "cancelamento": "Cancelamento",
     "ausente_na_companhia": "Trecho não aparece na companhia",
+    "link_errado_crm": "Link da reserva abre outro pedido",
     "atraso": "Atraso",
     "alteracao_voo": "Voo alterado",
     "pagamento_pendente": "Pagamento pendente",

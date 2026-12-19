@@ -314,12 +314,8 @@ def processar_contratos(contratos, voos_crm, supabase_url, service_key,
     else:
         print("       leitura parcial (%s) - so status explicito" % porque)
 
+    # data_alterada + ausente do mesmo voo ja sai unificado de comparacao.comparar
     relevantes = [a for a in achados if a["voo_crm"]]
-    # voo que mudou de data tambem "some" da data antiga - o mesmo fato
-    # viraria dois alertas (data_alterada + ausente_na_companhia)
-    remarcados = {a["voo_crm"]["id"] for a in relevantes if a["tipo"] == "data_alterada"}
-    relevantes = [a for a in relevantes
-                  if not (a["tipo"] == "ausente_na_companhia" and a["voo_crm"]["id"] in remarcados)]
     if ja_avisados:
         relevantes = [a for a in relevantes
                       if (a["voo_crm"]["id"], a["tipo"], a["detalhe"]) not in ja_avisados]

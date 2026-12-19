@@ -91,9 +91,45 @@ def _primeiro_nome_passageiro(passageiros):
     return None
 
 
-def extrair_pedido_latam(emissao):
+RE_LOCATOR = re.compile(r'"locator":\s*"([A-Z0-9]{5,8})"', re.I)
+
+
+def _pedido_do_localizador(pacote, localizador):
+    """(purchaseNumber, lastName) do trecho do pacote com este localizador.
+
+    Uma venda do CRM pode ter VARIAS reservas (ida e volta emitidas
+    separadas): cada trecho do package_data traz o proprio `locator` e o
+    `purchaseNumber` do pedido dele. Pegar o primeiro pedido da venda dava,
+    pra volta (TSTVLX), o pedido da ida (TSTIDX) - 12/12/2026.
+    """
+    achados = []
+
+    def varrer(no):
+        if isinstance(no, dict):
+            if (str(no.get("locator") or "").upper() == localizador
+                    and RE_PEDIDO_LATAM.fullmatch(str(no.get("purchaseNumber") or "").upper())):
+                achados.append(no)
+            for v in no.values():
+                varrer(v)
+        elif isinstance(no, list):
+            for v in no:
+                varrer(v)
+
+    varrer(pacote)
+    if not achados:
+        return None, None
+    pedido = str(achados[0]["purchaseNumber"]).upper()
+    nome = RE_LASTNAME.search(achados[0].get("reservationUrl") or "")
+    return pedido, urllib.parse.unquote(nome.group(1)) if nome else None
+
+
+def extrair_pedido_latam(emissao, localizador=None):
     """Emissao (dict de buscar_links_latam) -> (orderId, lastname) ou
     (None, None) se nao tiver como montar o deep link.
+
+    `localizador`: o da reserva que se quer conferir. Quando a venda tem
+    mais de uma, o pedido sai do trecho deste localizador (ver
+    _pedido_do_localizador); sem achar la, cai na regra abaixo.
 
     Prioridade: emission_link primeiro (mais provavel ter o sobrenome na
     query string tambem), ticket_file_url depois. Venda antiga sem PDF
@@ -103,10 +139,19 @@ def extrair_pedido_latam(emissao):
     """
     pedido = None
     sobrenome = None
+    package = emissao.get("package_data")
+    if localizador and package:
+        pedido, sobrenome = _pedido_do_localizador(package, localizador.upper())
+        if pedido and sobrenome:
+            return pedido, sobrenome
+        if not pedido and {l.upper() for l in RE_LOCATOR.findall(json.dumps(package))} - {localizador.upper()}:
+            # venda com outras reservas e sem no de compra desta: qualquer
+            # numero achado abaixo e de OUTRA reserva. Sem link e melhor que
+            # link errado (TSTFYX abria o pedido da TSTUEX, 18/12/2026).
+            return None, None
     # package_data (JSON da venda feita pelo CRM) guarda o "Nro compra" da aba
     # Vendas em flights.*[].purchaseNumber/reservationUrl - e a unica fonte de
     # vendas novas sem PDF anexado (ex.: TSTAHX, 16/10/2026). Entra por ultimo.
-    package = emissao.get("package_data")
     campos = [emissao.get("emission_link"), emissao.get("ticket_file_url"),
               json.dumps(package) if package else None]
     for url in campos:

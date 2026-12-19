@@ -85,6 +85,9 @@ def _ler_latam(ctx, loc, voo, mf):
     leitura = latam.ler_api(dados)
     if not leitura["encontrada"]:
         return None, "reserva nao localizada no portal da LATAM"
+    if latam.outra_reserva(leitura, [loc]):
+        return None, ("o link da LATAM abre o pedido de %s, nao de %s"
+                      % (leitura["localizador"], loc))
     return leitura, None
 
 

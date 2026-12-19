@@ -136,7 +136,12 @@ def voos_latam(supabase_url, service_key):
 
 def pedidos_latam(mf, por_emissao):
     """{orderId: {"url", "sobrenome", "voos"}} - so as emissoes com link
-    resolvivel entram (ver extrair_pedido_latam)."""
+    resolvivel entram (ver extrair_pedido_latam).
+
+    Uma emissao pode ter mais de uma reserva (ida e volta emitidas separadas,
+    cada uma com o seu pedido na LATAM): o pedido sai por localizador, e os
+    voos de cada reserva vao pro pedido dela.
+    """
     emissoes = mf.buscar_links_latam(por_emissao.keys())
     pedidos = {}
     sem_link = 0
@@ -144,15 +149,21 @@ def pedidos_latam(mf, por_emissao):
         voos = por_emissao.get(emissao["id"]) or []
         if not voos:
             continue
-        pedido, sobrenome = extrair_pedido_latam(emissao)
-        if not pedido:
-            sem_link += 1
-            continue
-        pedidos[pedido] = {
-            "url": URL_GERENCIAR % (pedido, urllib.parse.quote(sobrenome)),
-            "sobrenome": sobrenome,
-            "voos": voos,
-        }
+        por_loc = {}
+        for v in voos:
+            por_loc.setdefault((v.get("localizador") or "").upper(), []).append(v)
+        for loc, voos_loc in por_loc.items():
+            pedido, sobrenome = extrair_pedido_latam(emissao, loc)
+            if not pedido:
+                sem_link += 1
+                continue
+            # duas vendas podem cair no mesmo pedido: juntar, nao sobrescrever
+            atual = pedidos.setdefault(pedido, {
+                "url": URL_GERENCIAR % (pedido, urllib.parse.quote(sobrenome)),
+                "sobrenome": sobrenome,
+                "voos": [],
+            })
+            atual["voos"] = atual["voos"] + voos_loc
     return pedidos, sem_link
 
 
@@ -185,7 +196,7 @@ def linhas_links_pdf(voos, emissoes):
         emissao = por_id.get(v.get("emissao_id")) or por_loc.get(loc)
         if not emissao:
             continue
-        pedido, sobrenome = extrair_pedido_latam(emissao)
+        pedido, sobrenome = extrair_pedido_latam(emissao, loc)
         if not pedido:
             continue
         linhas.append({
@@ -250,6 +261,31 @@ def abrir_e_capturar(ctx, url, espera_s=15):
         pagina.close()
 
 
+def _aviso_link_errado(leitura, voos_da_reserva, supabase_url, service_key):
+    """Achado "link_errado_crm": o pedido que o link do CRM abre e de outro
+    localizador. Confere se esse outro localizador tambem e reserva do CRM
+    (ida e volta emitidas separadas, o caso da TSTVLX x TSTIDX) pra dizer
+    qual e o problema e o que corrigir.
+    """
+    meus = sorted({v["localizador"] for v in voos_da_reserva})
+    outro = leitura["localizador"]
+    existe = supabase_rest.select(
+        supabase_url, service_key, "voos",
+        {"select": "id", "localizador": "eq.%s" % outro, "ativo": "eq.true", "limit": "1"})
+    if existe:
+        causa = ("%s tambem e reserva do CRM: a venda tem o mesmo no de compra "
+                 "nas duas" % outro)
+    else:
+        causa = "%s nao esta no CRM: o no de compra da venda e de outra reserva" % outro
+    primeiro = min(voos_da_reserva, key=lambda v: v.get("embarque_local") or "")
+    return {
+        "tipo": "link_errado_crm", "voo_crm": primeiro,
+        "detalhe": ("o link abre o pedido de %s, nao de %s - %s. Corrija o 'Nro "
+                    "compra' da venda %s no MilhasFlow; ate la a checagem desta "
+                    "reserva fica parada" % (outro, "/".join(meus), causa, "/".join(meus))),
+    }
+
+
 def checar_um(pedido, info, ctx, baseline, do_pdf, supabase_url, service_key):
     """Consulta e processa um pedido: grava observacao/achado e monta os
     itens de alerta prontos pro Telegram.
@@ -272,10 +308,20 @@ def checar_um(pedido, info, ctx, baseline, do_pdf, supabase_url, service_key):
         print("       reserva NAO localizada no portal")
         return "falha", []
 
-    voos_da_reserva = info["voos"]
+    # Trecho de outro localizador no pedido aberto: o link dele abre o pedido
+    # errado. Comparar geraria "ausente" falso; descartar calado (como era)
+    # deixava o trecho sem checagem nenhuma - TSTFYX (20/01) caiu no pedido
+    # da TSTUEX em 19/12/2026. Um aviso so, dizendo o que e.
+    loc_cia = leitura.get("localizador")
+    alheios = [v for v in info["voos"] if loc_cia and v["localizador"].upper() != loc_cia]
+    voos_da_reserva = [v for v in info["voos"]
+                       if not loc_cia or v["localizador"].upper() == loc_cia]
+    achados = []
+    if alheios:
+        achados.append(_aviso_link_errado(leitura, alheios, supabase_url, service_key))
     por_chave = {(latam._normaliza_voo(v["numero_voo"]),
                  (v["embarque_local"] or "")[:10]): v for v in voos_da_reserva}
-    achados = comparacao.comparar(leitura, voos_da_reserva, baseline)
+    achados += comparacao.comparar(leitura, voos_da_reserva, baseline)
     achados += latam.achados_de_status(leitura, por_chave)
 
     for voo_id, partida, rota, situacao in \

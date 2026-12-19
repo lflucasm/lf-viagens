@@ -171,6 +171,8 @@ def comparar(leitura, voos_crm, observado_antes=None):
         por_chave.setdefault(chave, []).append(v)
 
     vistos = set()
+    remarcados = set()   # id() dos voos do CRM ja cobertos por data_alterada
+    sobrando = []        # trechos futuros da cia que nao casaram com o CRM
     for seg in segmentos:
         chave = (_normaliza_voo(seg.get("numero_voo")), seg.get("data"))
         crms = por_chave.get(chave)
@@ -184,6 +186,7 @@ def comparar(leitura, voos_crm, observado_antes=None):
                          if n == chave[0] for v in lista]
             if mesmo_voo:
                 for crm_antigo in mesmo_voo:
+                    remarcados.add(id(crm_antigo))
                     achados.append({
                         "tipo": "data_alterada",
                         "voo_crm": crm_antigo,
@@ -193,6 +196,7 @@ def comparar(leitura, voos_crm, observado_antes=None):
             elif (seg.get("data") or "") >= datetime.now().strftime("%Y-%m-%d"):
                 # trecho passado nao entra: a lista do CRM so tem voo futuro,
                 # entao a ida ja voada apareceria como "novo" em toda rodada
+                sobrando.append(seg)
                 achados.append({
                     "tipo": "voo_novo_na_companhia",
                     "voo_crm": None,
@@ -224,8 +228,20 @@ def comparar(leitura, voos_crm, observado_antes=None):
                         "detalhe": "visto antes %s -> agora %s" % (rota_anterior, rota_atual),
                     })
 
+    # voo que mudou de data tambem "some" da data antiga: o mesmo fato nao
+    # vira dois alertas (data_alterada + ausente_na_companhia)
     faltantes = [(chave, v) for chave, lista in por_chave.items()
-                 if chave not in vistos for v in lista]
+                 if chave not in vistos for v in lista if id(v) not in remarcados]
+    # O que a reserva tem no lugar. Sem isto o alerta dizia so "nao apareceu"
+    # e quem clicava em Abrir via um voo parecido e achava que era falso
+    # (TSTFYX, 19/12/2026: LA 3904 remarcado de 20/01 pra 21/07/2027).
+    if sobrando:
+        no_lugar = "; na reserva: " + ", ".join(
+            "%s %s %s-%s" % (s.get("numero_voo"), s.get("data"),
+                             s.get("origem") or "?", s.get("destino") or "?")
+            for s in sobrando)
+    else:
+        no_lugar = "" if segmentos else " (a companhia nao devolveu trecho nenhum)"
     for chave, crm in faltantes:
         achados.append({
             # com trecho recolhido na pagina nao da para afirmar que sumiu
@@ -234,7 +250,7 @@ def comparar(leitura, voos_crm, observado_antes=None):
             "detalhe": "%s de %s %s" % (
                 crm.get("numero_voo"), chave[1],
                 "nao pode ser conferido (trecho recolhido na pagina)"
-                if incompleta else "nao apareceu na reserva"),
+                if incompleta else "nao apareceu na reserva" + no_lugar),
         })
 
     return achados

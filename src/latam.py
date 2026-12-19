@@ -55,7 +55,8 @@ def ler_api(resposta):
     todos os trechos, entao segmentos_nao_expandidos e sempre 0.
     """
     vazio = {"encontrada": False, "numero_compra": None, "cancelada": False,
-             "segmentos": [], "segmentos_nao_expandidos": 0, "status_pedido": None}
+             "segmentos": [], "segmentos_nao_expandidos": 0, "status_pedido": None,
+             "localizador": None}
     if not isinstance(resposta, dict):
         return vazio
 
@@ -95,6 +96,7 @@ def ler_api(resposta):
     return {
         "encontrada": True,
         "numero_compra": pedido.get("id") or pedido.get("orderId"),
+        "localizador": (pedido.get("recordLocator") or "").upper() or None,
         "status_pedido": pedido.get("status"),
         "reembolsado": pedido.get("refunded"),
         "no_show": bool(pedido.get("isNoShow")),
@@ -103,6 +105,19 @@ def ler_api(resposta):
         "segmentos": segmentos,
         "segmentos_nao_expandidos": 0,
     }
+
+
+def outra_reserva(leitura, localizadores):
+    """O pedido aberto e de OUTRO localizador que o do CRM?
+
+    Ida e volta emitidas separadas sao dois pedidos da LATAM (dois PNRs), mas
+    o MilhasFlow pode guardar o numero de compra de um so nas duas vendas
+    (TSTVLX, 12/12/2026: o link apontava pro pedido da ida, TSTIDX). Comparar
+    a volta contra a ida acusava "nao apareceu na reserva" nos 3 trechos.
+    Sem recordLocator na resposta nao da pra afirmar nada: devolve False.
+    """
+    achado = leitura.get("localizador")
+    return bool(achado) and achado not in {(l or "").upper() for l in localizadores}
 
 
 def achados_de_status(leitura, voos_por_chave):
