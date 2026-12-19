@@ -1,6 +1,6 @@
-"""Manda o convite de indicacao (banner + texto) no WhatsApp de um cedente, pelo mesmo OpenWA do Gestor.
+"""Manda o convite de indicacao (banner + texto) no WhatsApp de um cedente, pelo OpenWA, na sessao do numero da agencia.
 
-Disparado pelo botao "Enviar convite" de /cedentes (workflow convite-cedente.yml). Recebe so o id do cedente:
+Disparado pelo botao "Enviar convite afiliado" de /cedentes (workflow convite-cedente.yml). Recebe so o id do cedente:
 o repo do Actions e publico, entao nome e telefone saem do Supabase aqui dentro e nunca vao para input nem log.
 """
 import json
@@ -53,7 +53,9 @@ def enviar(c, modelo, origem):
         raise RuntimeError("cedente nao esta aprovado/ativo ou nao tem link de indicacao")
     if len(fone) <= 11:
         fone = "55" + fone
-    url, sessao, chave = os.environ["OPENWA_URL"].rstrip("/"), os.environ["OPENWA_SESSION_ID"], os.environ["OPENWA_API_KEY"]
+    url, sessao, chave = os.environ["OPENWA_URL"].rstrip("/"), os.environ.get("OPENWA_SESSION_ID", ""), os.environ["OPENWA_API_KEY"]
+    if not sessao:  # sem sessao da agencia nao envia: cair na do Gestor mandaria pelo WhatsApp pessoal, nao o da agencia
+        raise RuntimeError("falta o secret OPENWA_SESSION_AGENCIA (sessao do WhatsApp da agencia no OpenWA)")
     api, auth = "%s/api/sessions/%s" % (url, sessao), {"x-api-key": chave}
     chat, pelo_painel = fone + "@c.us", False
     try:  # o check devolve o id certo (9o digito) e, de quebra, diz se esta maquina conecta na VPS
