@@ -1,6 +1,6 @@
 {
  "schema": 1,
- "atualizado_em": "2026-12-19T12:07:03.724005+00:00",
+ "atualizado_em": "2026-12-19T13:39:54.306158+00:00",
  "cotacoes": [
   {
    "card_hash": "08c4a99a",
@@ -52,8 +52,8 @@
      "milheiro_janela": "24h"
     }
    ],
-   "cotado_em": "2026-12-19T08:51:00-03:00",
-   "expira_em": "2026-12-19T20:51:00-03:00",
+   "cotado_em": "2026-12-19T10:31:00-03:00",
+   "expira_em": "2026-12-19T22:31:00-03:00",
    "fonte": "muse-latam-ao-vivo",
    "preco_tipo": "custo"
   },
@@ -139,7 +139,7 @@
    "milheiro_fonte": "faixa",
    "milheiro_janela": "24h",
    "dentro_dos_limites": true,
-   "voos": "LATAM direto 10:10-11:40 / direto 11:15-12:45",
+   "voos": "LATAM direto 16:05-17:35 / direto 15:10-16:45",
    "trechos": [
     {
      "sentido": "ida",
@@ -160,8 +160,8 @@
      "milheiro_janela": "24h"
     }
    ],
-   "cotado_em": "2026-12-19T08:51:00-03:00",
-   "expira_em": "2026-12-19T20:51:00-03:00",
+   "cotado_em": "2026-12-19T10:31:00-03:00",
+   "expira_em": "2026-12-19T22:31:00-03:00",
    "fonte": "muse-latam-ao-vivo",
    "preco_tipo": "custo"
   },
