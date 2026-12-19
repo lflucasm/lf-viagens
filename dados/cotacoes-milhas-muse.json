@@ -1,6 +1,6 @@
 {
  "schema": 1,
- "atualizado_em": "2026-12-19T13:39:54.306158+00:00",
+ "atualizado_em": "2026-12-19T16:14:52.288206+00:00",
  "cotacoes": [
   {
    "card_hash": "08c4a99a",
@@ -194,7 +194,7 @@
    "milheiro_fonte": "faixa",
    "milheiro_janela": "24h",
    "dentro_dos_limites": true,
-   "voos": "LATAM 03:40-13:40 1 parada / 08:45-17:10 1 parada",
+   "voos": "LATAM 03:40-13:40 1 parada / 15:10-03:00+1 1 parada",
    "trechos": [
     {
      "sentido": "ida",
@@ -215,8 +215,8 @@
      "milheiro_janela": "24h"
     }
    ],
-   "cotado_em": "2026-12-19T08:51:00-03:00",
-   "expira_em": "2026-12-19T20:51:00-03:00",
+   "cotado_em": "2026-12-19T13:00:00-03:00",
+   "expira_em": "2026-12-20T01:00:00-03:00",
    "fonte": "muse-latam-ao-vivo",
    "preco_tipo": "custo"
   },
@@ -288,8 +288,8 @@
    "passageiros": 3,
    "milhas_pp": 57000,
    "taxa_pp": 84.01,
-   "custo_rs_pp": 1038.77,
-   "milheiro": 16.75,
+   "custo_rs_pp": 1053.01,
+   "milheiro": 17.0,
    "milheiro_fonte": "faixa",
    "milheiro_janela": "24h",
    "dentro_dos_limites": true,
@@ -300,7 +300,7 @@
      "origem": "NAT",
      "destino": "GRU",
      "milhas_pp": 28500,
-     "milheiro": 16.75,
+     "milheiro": 17.0,
      "milheiro_fonte": "faixa",
      "milheiro_janela": "24h"
     },
@@ -309,13 +309,13 @@
      "origem": "GRU",
      "destino": "NAT",
      "milhas_pp": 28500,
-     "milheiro": 16.75,
+     "milheiro": 17.0,
      "milheiro_fonte": "faixa",
      "milheiro_janela": "24h"
     }
    ],
-   "cotado_em": "2026-12-19T08:51:00-03:00",
-   "expira_em": "2026-12-19T20:51:00-03:00",
+   "cotado_em": "2026-12-19T13:06:00-03:00",
+   "expira_em": "2026-12-20T01:06:00-03:00",
    "fonte": "muse-smiles-ao-vivo",
    "preco_tipo": "custo"
   },
@@ -702,8 +702,8 @@
    "passageiros": 1,
    "milhas_pp": 78700,
    "taxa_pp": 124.21,
-   "custo_rs_pp": 1442.44,
-   "milheiro": 16.75,
+   "custo_rs_pp": 1449.26,
+   "milheiro": 16.84,
    "milheiro_fonte": "faixa",
    "milheiro_janela": "24h",
    "dentro_dos_limites": true,
@@ -714,7 +714,7 @@
      "origem": "FOR",
      "destino": "CGH",
      "milhas_pp": 27300,
-     "milheiro": 16.75,
+     "milheiro": 17.0,
      "milheiro_fonte": "faixa",
      "milheiro_janela": "24h"
     },
@@ -728,8 +728,8 @@
      "milheiro_janela": "24h"
     }
    ],
-   "cotado_em": "2026-12-19T08:51:00-03:00",
-   "expira_em": "2026-12-19T20:51:00-03:00",
+   "cotado_em": "2026-12-19T13:04:00-03:00",
+   "expira_em": "2026-12-20T01:04:00-03:00",
    "fonte": "muse-smiles-ao-vivo",
    "preco_tipo": "custo"
   },
@@ -830,8 +830,8 @@
    "passageiros": 2,
    "milhas_pp": 160797,
    "taxa_pp": 407.4,
-   "custo_rs_pp": 4606.06,
-   "milheiro": 26.11,
+   "custo_rs_pp": 4624.0,
+   "milheiro": 26.22,
    "milheiro_fonte": "faixa",
    "milheiro_janela": "24h",
    "dentro_dos_limites": true,
@@ -842,7 +842,7 @@
      "origem": "FOR",
      "destino": "LIS",
      "milhas_pp": 71763,
-     "milheiro": 26.25,
+     "milheiro": 26.5,
      "milheiro_fonte": "faixa",
      "milheiro_janela": "24h"
     },
@@ -851,13 +851,13 @@
      "origem": "LIS",
      "destino": "FOR",
      "milhas_pp": 89034,
-     "milheiro": 26,
+     "milheiro": 26.0,
      "milheiro_fonte": "faixa",
      "milheiro_janela": "24h"
     }
    ],
-   "cotado_em": "2026-12-19T08:51:00-03:00",
-   "expira_em": "2026-12-19T20:51:00-03:00",
+   "cotado_em": "2026-12-19T13:01:00-03:00",
+   "expira_em": "2026-12-20T01:01:00-03:00",
    "fonte": "muse-latam-ao-vivo",
    "preco_tipo": "custo"
   }
