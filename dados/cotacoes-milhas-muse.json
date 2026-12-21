@@ -1,6 +1,6 @@
 {
  "schema": 1,
- "atualizado_em": "2026-12-21T11:54:20.125146+00:00",
+ "atualizado_em": "2026-12-21T14:03:21.902361+00:00",
  "cotacoes": [
   {
    "card_hash": "08c4a99a",
@@ -27,7 +27,7 @@
    "milhas_pp": 133338,
    "taxa_pp": 408.41,
    "custo_rs_pp": 4008.53,
-   "milheiro": 27,
+   "milheiro": 27.0,
    "milheiro_fonte": "faixa",
    "milheiro_janela": "24h",
    "dentro_dos_limites": true,
@@ -294,7 +294,7 @@
    "milheiro_fonte": "faixa",
    "milheiro_janela": "24h",
    "dentro_dos_limites": true,
-   "voos": "Ida NAT-GRU 07/06 16:45-22:35 1 parada 5h50; volta GRU-NAT 14/06 18:40-00:25+1 1 parada 5h45",
+   "voos": "Ida NAT-GRU 07/06 16:45-22:35 1 parada BSB 5h50; volta GRU-NAT 14/06 18:40-00:25+1 1 parada BSB 5h45",
    "trechos": [
     {
      "sentido": "ida",
@@ -315,8 +315,8 @@
      "milheiro_janela": "24h"
     }
    ],
-   "cotado_em": "2026-12-21T08:53:00-03:00",
-   "expira_em": "2026-12-21T20:53:00-03:00",
+   "cotado_em": "2026-12-21T10:57:00-03:00",
+   "expira_em": "2026-12-21T22:57:00-03:00",
    "fonte": "muse-smiles-ao-vivo",
    "preco_tipo": "custo"
   },
