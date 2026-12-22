@@ -222,6 +222,11 @@ class Volly(object):
         return self._tab("cpf_usage_log", "account_id,release_date,status",
                          {"status": "eq.ativo"}, com_org=False)
 
+    def milhas_bonus_futuros(self, hoje):
+        """Parcelas de bonus de clube ainda por cair (a Volly lanca adiantado)."""
+        return self._tab("miles_transactions", "account_id,miles_quantity,transaction_date",
+                         {"type": "eq.club_bonus", "transaction_date": "gt." + hoje}, com_org=False)
+
     def milhas_recorrencias(self, so_ativas=True):
         filtros = {"is_active": "eq.true"} if so_ativas else None
         return self._tab("miles_recurrences",

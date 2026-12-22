@@ -106,7 +106,8 @@ def espelhar_clubes(mf, supabase_url, service_key, plano):
             Volly(MilhasFlowConfig(), mf=mf), supabase_url, service_key,
             os.environ.get("TELEGRAM_TOKEN"), os.environ.get("TELEGRAM_CHAT_ID"), plano=plano)
         print("  turbo espelhado .............. %(titulares)d titulares (%(com_clube)d com clube, "
-              "%(assinar)d p/ assinar, %(pausar)d pausar, avisos %(avisos)d)" % r)
+              "%(assinar)d p/ assinar, %(pausar)d pausar, %(clubes_cancelar)d clubes Livelo/Smiles p/ cancelar, "
+              "avisos %(avisos)d)" % r)
     except Exception as erro:
         print("AVISO: espelho do turbo falhou (%s)" % erro)
 

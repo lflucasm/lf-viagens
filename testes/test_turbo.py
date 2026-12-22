@@ -147,6 +147,7 @@ assert t.aviso(ls[1:], dez) == (None, {})
 # o que vai pro banco so tem coluna que existe (coluna a mais = PostgREST recusa a gravacao inteira)
 class VollyFalsa:
     milhas_contas = lambda self: contas
+    milhas_bonus_futuros = lambda self, hoje: []
     milhas_transferencias = lambda self, inicio: trans
     emissoes_passageiros = lambda self, inicio: emis
     cpf_usage_log = lambda self: []

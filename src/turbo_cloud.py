@@ -69,20 +69,21 @@ def liberacoes(cpf_log, hoje):
     return {c: [{"data": d.isoformat(), "qtd": q} for d, q in sorted(v.items())] for c, v in por_conta.items()}
 
 
+def conta_de(contas, programa, lat):
+    """Conta `programa` do mesmo titular da conta LATAM: por CPF, senao por nome."""
+    do_programa = [c for c in contas if c.get("program") == programa]
+    cpf = lat.get("holder_cpf")
+    for c in do_programa:
+        if cpf and c.get("holder_cpf") == cpf:
+            return c
+    nome = _nome(lat.get("name"))
+    return next((c for c in do_programa if _nome(c.get("name")) == nome), None)
+
+
 def montar(contas, transferencias, emissoes, hoje, lib):
     """Linhas da tabela `turbo`: uma por conta LATAM com clube (atual ou passado)
     ou com transferencia Livelo -> LATAM no periodo."""
     por_id = {c["id"]: c for c in contas}
-    livelo = [c for c in contas if c.get("program") == "Livelo"]
-
-    def livelo_de(lat):
-        cpf = lat.get("holder_cpf")
-        for c in livelo:
-            if cpf and c.get("holder_cpf") == cpf:
-                return c
-        nome = _nome(lat.get("name"))
-        return next((c for c in livelo if _nome(c.get("name")) == nome), None)
-
     trans_por_conta, meses_por_conta = {}, {}
     for t in transferencias:
         if t.get("is_draft"):
@@ -119,7 +120,7 @@ def montar(contas, transferencias, emissoes, hoje, lib):
         trans = sorted(trans_por_conta.get(c["id"], []), key=lambda t: t["data"], reverse=True)
         if not (c.get("club_active") or c.get("club_member_since") or trans or c.get("status") == "ativa"):
             continue
-        liv = livelo_de(c) or {}
+        liv = conta_de(contas, "Livelo", c) or {}
         linhas.append({
             "conta_id": c["id"],
             "titular": (c.get("name") or "").strip(),
@@ -337,7 +338,7 @@ def aviso(linhas, hoje):
         return None, {}
     itens.sort()
     corpo = "\n".join("• <b>%s</b> até %s/%s — %s" % (tit, p[8:10], p[5:7], txt) for p, tit, txt in itens)
-    return "<b>Clube LATAM — próximos passos</b>\n%s" % corpo, chaves
+    return "<b>Clubes — próximos passos</b>\n%s" % corpo, chaves
 
 
 PROGRAMAS_EMISSAO = ("LATAM Pass", "Smiles")
@@ -369,6 +370,7 @@ def montar_contas(contas, lib):
 def sincronizar(volly, supabase_url, service_key, telegram_token=None, telegram_chat=None,
                 plano=False, hoje=None):
     """Le a Volly, analisa cada conta, regrava a tabela `turbo` e avisa no Telegram."""
+    import clubes_regras  # importa este modulo: aqui dentro pra nao virar ciclo
     hoje = hoje or datetime.datetime.now(datetime.timezone(datetime.timedelta(hours=-3))).date()
     inicio = (hoje - datetime.timedelta(days=366)).isoformat()
     contas = volly.milhas_contas()
@@ -381,11 +383,18 @@ def sincronizar(volly, supabase_url, service_key, telegram_token=None, telegram_
     agora = datetime.datetime.now(datetime.timezone.utc).isoformat()
     antigas = {} if plano else {a["conta_id"]: a for a in supabase_rest.select(
         supabase_url, service_key, "turbo", {"select": "conta_id,avisado", "limit": 5000})}
+    # runway: quantos meses os CPFs LATAM da agencia ainda aguentam no ritmo atual
+    ritmo = sum(l["pax_90d"] for l in linhas) / 3
+    limite = (hoje + datetime.timedelta(days=HORIZONTE_DIAS)).isoformat()
+    cpfs = sum(max(0, l["cpf_limite"] - l["cpf_usados"]) +
+               sum(x["qtd"] for x in l["liberacoes"] if x["data"] <= limite) for l in linhas)
+    ref["cpf_dura_meses"] = round(cpfs / ritmo, 1) if ritmo else None
     for l in linhas:
         l["atualizado_em"] = agora
         l["analise"] = analisar(l, ref, hoje)
         del l["meses_transferidos"]  # so a analise usa; a tabela nao tem a coluna
         l["avisado"] = (antigas.get(l["conta_id"]) or {}).get("avisado")  # upsert nao zera o aviso
+    clubes = clubes_regras.decidir(linhas, contas, emissoes, volly.milhas_bonus_futuros(hoje.isoformat()), ref, hoje)
     contas_emissao = montar_contas(contas, lib)
     for l in contas_emissao:
         l["atualizado_em"] = agora
@@ -406,4 +415,5 @@ def sincronizar(volly, supabase_url, service_key, telegram_token=None, telegram_
     return {"titulares": len(linhas), "com_clube": sum(l["clube_ativo"] for l in linhas),
             "contas_emissao": len(contas_emissao), "avisos": len(chaves) if texto else 0,
             "assinar": sum(l["analise"]["acao"] == "assinar" for l in linhas),
-            "pausar": sum(l["analise"]["acao"] == "pausar" for l in linhas)}
+            "pausar": sum(l["analise"]["acao"] == "pausar" for l in linhas),
+            "clubes_cancelar": clubes["cancelar"], "economia_mes": clubes["economia_mes"]}
