@@ -115,6 +115,9 @@ a = t.analisar(conta(membro_desde="2026-09-26", **ativo), ref, dez)
 assert a["tarefas"] == [] and a["acao"] == "aguardar" and "mensalidade cheia" in a["motivo"] and "terminou em 07/11" in a["avisos"][0]
 # dia de vencimento longe do dia da adesao vira aviso de cadastro
 assert t.analisar(conta(membro_desde="2026-12-10", **ativo), ref, dez)["avisos"][0].startswith("confira")
+# adesao e vencimento diferentes: o prazo segue o dia da adesao (assinou 22, vencimento 25)
+a = t.analisar(conta(membro_desde="2026-11-22", **dict(ativo, dia_venc=25)), ref, datetime.date(2026, 12, 1))
+assert ("cancelar", "2026-12-21") in tar(a) and "o prazo usa o dia da adesão" in a["avisos"][0]
 # CPFs so pra 2 transferencias: pula o 3o mes
 a = t.analisar(conta(membro_desde="2026-12-26", **dict(ativo, cpf_usados=15)), ref, datetime.date(2026, 12, 27))
 assert [x[0] for x in tar(a)].count("transferir") == 2 and "02/2027: pule" in a["avisos"][0]

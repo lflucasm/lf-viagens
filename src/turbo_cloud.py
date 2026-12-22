@@ -269,7 +269,7 @@ def _etapa_clube(l, a, hoje):
     dia = datetime.timedelta(days=1)
     feitos = set(l.get("meses_transferidos") or ())  # meses que ja usaram o bonus do clube
     desde = datetime.date.fromisoformat(l["membro_desde"][:10]) if l.get("membro_desde") else None
-    venc = l.get("dia_venc") or (desde.day if desde else None)
+    venc = desde.day if desde else l.get("dia_venc")  # 4.4: a cobranca cai no dia da adesao
     a["score"] = 1000 + a["cpf_sobra"]
     if not venc:
         a.update(acao="aguardar", prazo=None, motivo="clube ativo, sem data de adesão nem vencimento na Volly")
@@ -278,8 +278,8 @@ def _etapa_clube(l, a, hoje):
     cobra = _dia(desde.year, desde.month + 1, venc) if desde else proxima_cobranca(venc, hoje)
     ultimo = cobra + TOLERANCIA_DIAS * dia
     encerra = ultimo + dia
-    if desde and l.get("dia_venc") and abs(desde.day - l["dia_venc"]) > 3:
-        a["avisos"].append("confira na Volly: membro desde %s mas vencimento dia %d (a cobrança cai no dia da adesão)"
+    if desde and l.get("dia_venc") and desde.day != l["dia_venc"]:
+        a["avisos"].append("confira na Volly: membro desde %s mas vencimento dia %d (o prazo usa o dia da adesão)"
                            % (desde.strftime("%d/%m"), l["dia_venc"]))
 
     # (mes, prazo mostrado, ultimo dia, texto) de cada transferencia; o 3o mira o dia 1
@@ -293,7 +293,7 @@ def _etapa_clube(l, a, hoje):
         slots.append((m3, m3, ultimo, "3º mês (sem pagar): transferir %s pts no dia 1 logo cedo, janela até "
                       + ultimo.strftime("%d/%m") + " — antes de comprar pontos, confira no app se o clube ainda aparece"))
     else:
-        a["avisos"].append("vencimento dia %d deixa a tolerância no mesmo mês da cobrança: sem 3º mês neste ciclo" % venc)
+        a["avisos"].append("cobrança no dia %d deixa a tolerância no mesmo mês da cobrança: sem 3º mês neste ciclo" % venc)
     if desde and desde.isoformat()[:7] in feitos and not any(
             t["data"] >= desde.isoformat() for t in l.get("transferencias") or [] if t["data"][:7] == desde.isoformat()[:7]):
         a["avisos"].append("o mês da adesão (%s) já teve transferência com bônus antes desta adesão: o 1º mês deste "
