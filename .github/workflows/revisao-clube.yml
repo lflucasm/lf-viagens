@@ -1,0 +1,60 @@
+name: Revisao mensal do Clube LATAM
+
+# Dia 1 as 09:00 (Brasilia): revisa o mes que fechou (src/revisao_clube.py). Le a
+# Volly (so leitura) e a aba Clubes, a IA escreve a revisao, grava em
+# clube_revisoes e manda no Telegram. ~2 min por mes de Actions.
+#
+# concurrency: grupo COMPARTILHADO com todo workflow que autentica na Volly
+# (refresh_token giratorio de uso unico em milhasflow_auth_state).
+concurrency:
+  group: milhasflow-auth
+  cancel-in-progress: false
+
+on:
+  schedule:
+    - cron: "0 12 1 * *"
+  workflow_dispatch:
+    inputs:
+      mes:
+        description: "Mes revisado (AAAA-MM). Vazio = mes passado"
+        required: false
+        default: ""
+      plano:
+        description: "So mostrar, sem gravar nem enviar Telegram"
+        type: boolean
+        default: false
+
+jobs:
+  revisao-clube:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Revisar a estrategia do clube
+        env:
+          # src/sitecustomize.py: limpa \n dos secrets e cala o log (repo publico)
+          PYTHONPATH: src
+          LOG_SEGURO: "1"
+          MILHASFLOW_EMAIL: ${{ secrets.MILHASFLOW_EMAIL }}
+          MILHASFLOW_SENHA: ${{ secrets.MILHASFLOW_SENHA }}
+          MILHASFLOW_ANON_KEY: ${{ secrets.MILHASFLOW_ANON_KEY }}
+          ORGANIZATION_ID: ${{ secrets.ORGANIZATION_ID }}
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_WEB_URL: ${{ secrets.SUPABASE_WEB_URL }}
+          SUPABASE_WEB_SERVICE_KEY: ${{ secrets.SUPABASE_WEB_SERVICE_KEY }}
+          TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          OPENAI_MODEL_GESTOR: ${{ vars.OPENAI_MODEL_GESTOR }}
+          MES: ${{ github.event.inputs.mes }}
+          PLANO: ${{ github.event.inputs.plano }}
+        run: |
+          ARGS=""
+          if [ -n "$MES" ]; then ARGS="$ARGS --mes $MES"; fi
+          if [ "$PLANO" = "true" ]; then ARGS="$ARGS --plano"; fi
+          python3 src/revisao_clube.py $ARGS

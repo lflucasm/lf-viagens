@@ -212,9 +212,15 @@ class Volly(object):
     def emissoes_passageiros(self, inicio=None):
         """Emissoes com conta de milhas e passageiros (pra contar CPF por conta)."""
         return self._tab("emissions",
-                         "id,emission_date,miles_account_id,passengers_data,refund_status",
+                         "id,emission_date,miles_account_id,passengers_data,refund_status,miles_quantity",
                          dict(self._entre("emission_date", inicio, None),
                               miles_account_id="not.is.null"))
+
+    def cpf_usage_log(self):
+        """Aba de CPFs da Volly: cada CPF ativo por conta e quando volta (release_date).
+        Sem organization_id na tabela; o RLS ja filtra pela agencia."""
+        return self._tab("cpf_usage_log", "account_id,release_date,status",
+                         {"status": "eq.ativo"}, com_org=False)
 
     def milhas_recorrencias(self, so_ativas=True):
         filtros = {"is_active": "eq.true"} if so_ativas else None
