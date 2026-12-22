@@ -13,10 +13,10 @@ Divisao de trabalho (a IA interpreta, o codigo busca, compara e decide o alerta)
                     fica o menor. Alerta com preco do site sai conferido no Google.
                     Milhas no seats.aero, ja em R$ (seats_aero.py, so nos resumos).
   4. avaliar     -> durante o dia SO manda alerta em 2 casos: queda brusca em relacao ao que cotamos, ou
-                    entrou no orcamento do cliente. O resto fica quieto.
+                    entrou no orcamento do cliente. Preco acima do cotado nunca vira alerta. O resto fica quieto.
   5. resumos     -> 4 por dia (09h30, 13h30, 17h30, 20h30), detalhados: todos os cards, variacao vs cotado e
                     vs ontem, avisos de CRM, menor/maior preco do dia.
-  Cards em Proposta Enviada e Negociacao tambem sao checados: fora dos resumos, avisam alta ou queda significativa.
+  Cards em Proposta Enviada e Negociacao tambem sao checados: fora dos resumos, mesmas regras de alerta.
   6. entrega     -> grupo Monitoramento no WhatsApp (OpenWA), ou Telegram se o OpenWA falhar (mesmo canal do Gestor).
 
 Estado (historico de precos + pedido interpretado) na tabela monitor_precos do Supabase do painel.
@@ -52,7 +52,7 @@ ARQUIVO_MILHAS_MUSE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "
                                    "cotacoes-milhas-muse.json")  # ponte gravar-cotacoes-milhas (repo publico)
 URL_MILHAS_MUSE = "https://raw.githubusercontent.com/lflucasm/lf-viagens/main/dados/cotacoes-milhas-muse.json"
 COLUNA = "Monitoramento"
-# Tambem monitoradas, mas fora dos resumos: so avisam (inclusive alta).
+# Tambem monitoradas, mas fora dos resumos: so entram nos alertas.
 COLUNAS = (COLUNA, "Proposta Enviada", "Negociação")
 DIAS_CONVERSA = 120
 MSGS = 200  # a conversa DESTA demanda inteira, nao so o fim: e la que o cliente diz datas, pax e o que nao aceita
@@ -421,9 +421,10 @@ def _avisar(al, chave, valor, brusca):
 def avaliar(achado, ficha, e):
     """-> frases de ALERTA durante o dia (vazia = silencio). So codigo: a IA nao decide o que e relevante.
     So 2 motivos: pagante muito abaixo do que cotamos (so se a IA marcou `comparavel`: mesmo trecho, datas e
-    passageiros), ou pagante dentro do orcamento do cliente (avisa ao entrar). Milhas: queda brusca contra a
-    checagem mais antiga guardada (shortcut: nao temos milhas cotadas; ~24h de historico). Altas, quedas
-    pequenas e avisos de CRM ficam so nos resumos. Atualiza e["alertado"] (anti-repeticao)."""
+    passageiros), ou pagante dentro do orcamento do cliente (avisa ao entrar). Acima (ou igual) ao que cotamos
+    nao e oportunidade, mesmo dentro do orcamento. Milhas: queda brusca contra a checagem mais antiga guardada
+    (shortcut: nao temos milhas cotadas; ~24h de historico). Altas, quedas pequenas e avisos de CRM ficam so nos
+    resumos. Atualiza e["alertado"] (anti-repeticao)."""
     frases, al = [], e.setdefault("alertado", {})
     hist = e.get("historico") or []
     anterior = hist[-1] if hist else {}
@@ -436,8 +437,9 @@ def avaliar(achado, ficha, e):
     if "orcamento" not in al and anterior.get("no_orcamento"):
         al["orcamento"] = True  # estado de antes desta regra: ja estava dentro, nao avisa de novo
     if no_orcamento(achado) and not al.get("orcamento"):
-        al["orcamento"] = True
-        frases.append("🔥 *Entrou no orçamento do cliente*")
+        al["orcamento"] = not (enviado and pag >= enviado)  # False: avisa quando ficar abaixo do cotado
+        if al["orcamento"]:
+            frases.append("🔥 *Entrou no orçamento do cliente*")
     elif pag and not no_orcamento(achado):
         al.pop("orcamento", None)
     mi = (achado.get("milhas") or {}).get("milhas")
@@ -447,7 +449,8 @@ def avaliar(achado, ficha, e):
     if mm:
         preco = mm["custo_rs_pp"]
         orc = achado.get("orcamento")
-        if _avisar(al, "milhas_muse", preco, bool((orc and preco <= orc) or _brusca(enviado, preco))):
+        oportunidade = bool((orc and preco <= orc) or _brusca(enviado, preco)) and not (enviado and preco >= enviado)
+        if _avisar(al, "milhas_muse", preco, oportunidade):
             frases.append("✈️ *Milhas ao vivo (Muse):* %s por pessoa (%s milhas %s + %s de taxa)%s" % (
                 _rs(preco), _mil(mm["milhas_pp"]), mm.get("programa"), _rs(mm.get("taxa_pp") or 0),
                 " · dentro do orçamento" if orc and preco <= orc else
@@ -457,29 +460,6 @@ def avaliar(achado, ficha, e):
             _mil(mi_base), _mil(mi), achado["milhas"].get("programa"), _variacao(mi_base, mi)[0],
             antigo["quando"][8:10] + "/" + antigo["quando"][5:7] + " " + antigo["quando"][11:16]))
     return frases
-
-
-def mudou(achado, e):
-    """Proposta Enviada / Negociacao: alta ou queda >= 10% ou R$ 250 por pessoa contra a referencia (1o preco visto
-    para essa busca, depois o do ultimo aviso). So avisa na 2a checagem seguida: uma data que o Google nao devolve
-    faz o preco pular e voltar."""
-    pag = (achado.get("pagante") or {}).get("valor")
-    if not pag:
-        return []
-    r = e.get("ref")
-    if not r or r["busca"] != achado["busca"]:
-        e["ref"] = {"busca": achado["busca"], "valor": pag}
-        return []
-    pct, rs = _variacao(r["valor"], pag)
-    if abs(pct) < QUEDA_PCT and abs(rs) < QUEDA_RS:
-        r.pop("sentido", None)
-        return []
-    if r.get("sentido") != (rs > 0):
-        r["sentido"] = rs > 0
-        return []
-    e["ref"] = {"busca": achado["busca"], "valor": pag}
-    return ["%s no pagante:* %s → %s por pessoa (%+.0f%%)" % (
-        "📈 *Subiu" if rs > 0 else "📉 *Caiu", _rs(r["valor"]), _rs(pag), pct)]
 
 
 def no_orcamento(achado):
@@ -699,8 +679,6 @@ def rodar(plano=False, agora=None, forcar=None):
             frases = avaliar(achado, f, e)
             if f["coluna"] == COLUNA:
                 cartoes.append({"ficha": f, "achado": achado, "e": e, "frases": frases})
-            else:
-                frases += mudou(achado, e)
             if frases and (achado["pagante"] or {}).get("fonte") == "comprarviagem":
                 achado["pagante"]["google"] = conferir_google(gv, p, achado["pagante"])
             e["coluna"] = f["coluna"]  # o ler-monitoramento expoe: fila do Muse cobre as 3 colunas

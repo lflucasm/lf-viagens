@@ -91,6 +91,14 @@ assert mp.avaliar({"pagante": None, "orcamento": 2500.0}, ficha, e) == []       
 assert mp.avaliar(ach, ficha, e) == []
 assert mp.avaliar(dict(ach, pagante={"valor": 2800.0}), ficha, e) == [] and mp.avaliar(ach, ficha, e) == fr  # saiu e voltou
 assert mp.avaliar(ach, ficha, {"historico": [{"no_orcamento": True}]}) == []     # estado de antes da regra
+# subiu vs cotado nao e oportunidade, mesmo cabendo no orcamento; quando cai abaixo do cotado, avisa
+e = est(); barato = {"valor_enviado_por_pax": 2000.0}; cotado = dict(ach, comparavel=True)
+assert mp.avaliar(cotado, barato, e) == []
+e["historico"] = [{"no_orcamento": True}]
+assert mp.avaliar(dict(cotado, pagante={"valor": 1900.0}), barato, e) == fr
+muse = lambda v: {"comparavel": True, "milhas_muse": {"status": "cotado", "custo_rs_pp": v, "milhas_pp": 10000,
+                                                      "expira_em": "2099-01-01T00:00:00Z"}, "orcamento": 2500.0}
+assert mp.avaliar(muse(2100.0), barato, est()) == [] and mp.avaliar(muse(1900.0), barato, est())
 assert not mp.no_orcamento(dict(ach, orcamento=None)) and not mp.no_orcamento(dict(ach, orcamento=2000.0))
 txt = mp.mensagem([{"ficha": {"cliente": "Cliente X", "titulo": "Lisboa", "responsavel": None, "passageiros": 2},
                     "achado": ach, "frases": fr}], ["Ana", "Bia"])
@@ -163,16 +171,6 @@ assert mp.resumo_devido(feitos("abertura"), at(16)) is None                     
 for tipo, cab in (("tarde", "🌤️ *MONITORAMENTO · INÍCIO DA TARDE*"), ("fim_tarde", "🌇 *MONITORAMENTO · FINAL DA TARDE*")):
     x = mp.resumo([c1, c2], tipo, agora, ["Ana", "Bia"])
     assert x.startswith(cab) and "📅 *Hoje:* abriu" in x and "Vs ontem" not in x
-# Proposta Enviada / Negociacao: alta e queda significativas, so na 2a checagem seguida
-e = {}
-md = lambda v, b="NAT→LIS": mp.mudou(dict(pag(v), busca=b), e)
-assert md(2000) == [] and md(2100) == []                                        # referencia; +5% nao e significativo
-assert md(2400) == [] and md(2400) == ["📈 *Subiu no pagante:* R$ 2.000 → R$ 2.400 por pessoa (+20%)"]
-assert md(2450) == []                                                            # referencia virou 2400
-assert md(1900) == [] and md(2400) == [] and md(1900) == []                      # pulou e voltou: nada
-assert md(1900) == ["📉 *Caiu no pagante:* R$ 2.400 → R$ 1.900 por pessoa (-21%)"]
-assert md(5000, "NAT→MAD") == [] and e["ref"]["valor"] == 5000                   # busca mudou: referencia nova
-assert mp.mudou({"pagante": None, "busca": "x"}, e) == [] and e["ref"]["valor"] == 5000
 txt = mp.mensagem([{"ficha": {"cliente": "Z", "coluna": "Proposta Enviada"}, "achado": {"busca": "x"}, "frases": []}])
 assert "📌 *Etapa no CRM:* Proposta Enviada" in txt
 print(ab)
