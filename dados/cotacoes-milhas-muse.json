@@ -1,6 +1,6 @@
 {
  "schema": 1,
- "atualizado_em": "2026-12-22T12:26:49.262414+00:00",
+ "atualizado_em": "2026-12-22T14:04:34.796196+00:00",
  "cotacoes": [
   {
    "card_hash": "08c4a99a",
@@ -139,7 +139,7 @@
    "milheiro_fonte": "faixa",
    "milheiro_janela": "24h",
    "dentro_dos_limites": true,
-   "voos": "Ida LIM-AQP 27/02 06:40-08:10 direto 1h30; volta AQP-LIM 17/07 15:10-16:45 direto 1h35",
+   "voos": "Ida LIM-AQP 27/02 05:15-06:50 direto 1h35; volta AQP-LIM 17/07 15:10-16:45 direto 1h35",
    "trechos": [
     {
      "sentido": "ida",
@@ -160,8 +160,8 @@
      "milheiro_janela": "24h"
     }
    ],
-   "cotado_em": "2026-12-22T08:46:00-03:00",
-   "expira_em": "2026-12-22T20:46:00-03:00",
+   "cotado_em": "2026-12-22T11:02:00-03:00",
+   "expira_em": "2026-12-22T23:02:00-03:00",
    "fonte": "muse-latam-ao-vivo",
    "preco_tipo": "custo"
   },
@@ -315,9 +315,63 @@
      "milheiro_janela": "24h"
     }
    ],
-   "cotado_em": "2026-12-22T08:46:00-03:00",
-   "expira_em": "2026-12-22T20:46:00-03:00",
+   "cotado_em": "2026-12-22T11:02:00-03:00",
+   "expira_em": "2026-12-22T23:02:00-03:00",
    "fonte": "muse-smiles-ao-vivo",
+   "preco_tipo": "custo"
+  },
+  {
+   "card_hash": "7a9c2ae1",
+   "status": "cotado",
+   "programa": "latam",
+   "tarifa": "Light",
+   "rota": {
+    "origens": [
+     "REC"
+    ],
+    "destinos": [
+     "BSB"
+    ],
+    "origem_cotada": "REC",
+    "destino_cotado": "BSB"
+   },
+   "datas": {
+    "ida": "2027-05-14",
+    "volta": "2027-05-21",
+    "flexivel": false
+   },
+   "passageiros": 2,
+   "milhas_pp": 24627,
+   "taxa_pp": 97.89,
+   "custo_rs_pp": 802.03,
+   "milheiro": 28.5,
+   "milheiro_fonte": "faixa",
+   "milheiro_janela": "24h",
+   "dentro_dos_limites": true,
+   "voos": "Ida REC-BSB 14/05 03:40-06:20 direto 2h40; volta BSB-REC 21/05 20:55-23:25 direto 2h30",
+   "trechos": [
+    {
+     "sentido": "ida",
+     "origem": "REC",
+     "destino": "BSB",
+     "milhas_pp": 9071,
+     "milheiro": 28.75,
+     "milheiro_fonte": "faixa",
+     "milheiro_janela": "24h"
+    },
+    {
+     "sentido": "volta",
+     "origem": "BSB",
+     "destino": "REC",
+     "milhas_pp": 15556,
+     "milheiro": 28.5,
+     "milheiro_fonte": "faixa",
+     "milheiro_janela": "24h"
+    }
+   ],
+   "cotado_em": "2026-12-22T11:02:00-03:00",
+   "expira_em": "2026-12-22T23:02:00-03:00",
+   "fonte": "muse-latam-ao-vivo",
    "preco_tipo": "custo"
   },
   {
