@@ -141,4 +141,20 @@ ls = [dict(conta(), titular="Ana", conta_id="A", analise={"tarefas": [
 texto, chaves = t.aviso(ls, dez)
 assert chaves == {"A": ["cancelar:2026-12-22"]} and "Ana" in texto and "longe" not in texto and "Bia" not in texto
 assert t.aviso(ls[1:], dez) == (None, {})
+# o que vai pro banco so tem coluna que existe (coluna a mais = PostgREST recusa a gravacao inteira)
+class VollyFalsa:
+    milhas_contas = lambda self: contas
+    milhas_transferencias = lambda self, inicio: trans
+    emissoes_passageiros = lambda self, inicio: emis
+    cpf_usage_log = lambda self: []
+
+
+gravado = {}
+t.supabase_rest.select = lambda *a: []
+t.supabase_rest.upsert = lambda url, chave, tabela, linhas, conflito: gravado.update({tabela: linhas})
+t.sincronizar(VollyFalsa(), "u", "k", hoje=hoje)
+colunas = set("""conta_id titular status clube_ativo custo_mensal milhas_mes dia_venc saldo_latam cpm_latam
+    livelo_conta_id saldo_livelo cpm_livelo livelo_clube_ativo livelo_custo_mensal livelo_pontos_mes cpf_usados
+    cpf_limite liberacoes transferencias atualizado_em membro_desde pax_12m milhas_12m pax_90d analise avisado""".split())
+assert gravado["turbo"] and set(gravado["turbo"][0]) <= colunas, set(gravado["turbo"][0]) - colunas
 print("ok")

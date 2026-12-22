@@ -384,6 +384,7 @@ def sincronizar(volly, supabase_url, service_key, telegram_token=None, telegram_
     for l in linhas:
         l["atualizado_em"] = agora
         l["analise"] = analisar(l, ref, hoje)
+        del l["meses_transferidos"]  # so a analise usa; a tabela nao tem a coluna
         l["avisado"] = (antigas.get(l["conta_id"]) or {}).get("avisado")  # upsert nao zera o aviso
     contas_emissao = montar_contas(contas, lib)
     for l in contas_emissao:
