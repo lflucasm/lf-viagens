@@ -1,6 +1,6 @@
 {
  "schema": 1,
- "atualizado_em": "2026-12-23T16:35:46.268573+00:00",
+ "atualizado_em": "2026-12-23T16:53:46.042590+00:00",
  "cotacoes": [
   {
    "card_hash": "08c4a99a",
@@ -683,8 +683,8 @@
   {
    "card_hash": "b8cc59b1",
    "status": "cotado",
-   "programa": "smiles",
-   "tarifa": "Economica",
+   "programa": "latam",
+   "tarifa": "Light",
    "rota": {
     "origens": [
      "NAT"
@@ -701,21 +701,21 @@
     "flexivel": true
    },
    "passageiros": 1,
-   "milhas_pp": 126400,
+   "milhas_pp": 53531,
    "taxa_pp": 112.51,
-   "custo_rs_pp": 2229.71,
-   "milheiro": 16.75,
+   "custo_rs_pp": 1571.22,
+   "milheiro": 27.25,
    "milheiro_fonte": "faixa",
    "milheiro_janela": "24h",
    "dentro_dos_limites": true,
-   "voos": "ida NAT-CGH 16:55-22:15 1 parada 5h20; volta CGH-NAT 06:00-10:50 1 parada 4h50",
+   "voos": "Ida NAT-CGH 01/07 16:15-22:20 1 parada 6h05; volta CGH-NAT 05/07 09:55-15:30 1 parada 5h35",
    "trechos": [
     {
      "sentido": "ida",
      "origem": "NAT",
      "destino": "CGH",
-     "milhas_pp": 63200,
-     "milheiro": 16.75,
+     "milhas_pp": 17840,
+     "milheiro": 28.25,
      "milheiro_fonte": "faixa",
      "milheiro_janela": "24h"
     },
@@ -723,15 +723,15 @@
      "sentido": "volta",
      "origem": "CGH",
      "destino": "NAT",
-     "milhas_pp": 63200,
-     "milheiro": 16.75,
+     "milhas_pp": 35691,
+     "milheiro": 26.75,
      "milheiro_fonte": "faixa",
      "milheiro_janela": "24h"
     }
    ],
-   "cotado_em": "2026-12-23T13:32:00-03:00",
-   "expira_em": "2026-12-24T01:32:00-03:00",
-   "fonte": "muse-smiles-ao-vivo",
+   "cotado_em": "2026-12-23T09:22:00-03:00",
+   "expira_em": "2026-12-23T21:22:00-03:00",
+   "fonte": "muse-latam-ao-vivo",
    "preco_tipo": "custo"
   },
   {
