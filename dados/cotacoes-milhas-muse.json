@@ -1,6 +1,6 @@
 {
  "schema": 1,
- "atualizado_em": "2026-12-24T16:59:34.228205+00:00",
+ "atualizado_em": "2026-12-24T17:47:58.791373+00:00",
  "cotacoes": [
   {
    "card_hash": "08c4a99a",
@@ -24,14 +24,14 @@
     "flexivel": false
    },
    "passageiros": 2,
-   "milhas_pp": 140045,
-   "taxa_pp": 413.5,
-   "custo_rs_pp": 4019.66,
+   "milhas_pp": 138277,
+   "taxa_pp": 414.7,
+   "custo_rs_pp": 3975.33,
    "milheiro": 25.75,
    "milheiro_fonte": "faixa",
    "milheiro_janela": "24h",
    "dentro_dos_limites": true,
-   "voos": "ida NAT-LIM 04:45-11:50 1 parada 9h05; volta LIM-NAT 00:40-11:40 1 parada 9h00",
+   "voos": "ida NAT-LIM 04:45-11:50 1 parada 9h05; volta LIM-NAT 13:30-02:00+1 1 parada 10h30",
    "trechos": [
     {
      "sentido": "ida",
@@ -46,14 +46,14 @@
      "sentido": "volta",
      "origem": "LIM",
      "destino": "NAT",
-     "milhas_pp": 68746,
+     "milhas_pp": 66978,
      "milheiro": 25.75,
      "milheiro_fonte": "faixa",
      "milheiro_janela": "24h"
     }
    ],
-   "cotado_em": "2026-12-24T12:39:00-03:00",
-   "expira_em": "2026-12-25T00:39:00-03:00",
+   "cotado_em": "2026-12-24T14:45:00-03:00",
+   "expira_em": "2026-12-25T02:45:00-03:00",
    "fonte": "muse-latam-ao-vivo",
    "preco_tipo": "custo"
   },
