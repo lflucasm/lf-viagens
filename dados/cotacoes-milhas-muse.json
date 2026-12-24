@@ -1,6 +1,6 @@
 {
  "schema": 1,
- "atualizado_em": "2026-12-24T20:32:41.589864+00:00",
+ "atualizado_em": "2026-12-24T20:42:50.108564+00:00",
  "cotacoes": [
   {
    "card_hash": "08c4a99a",
@@ -187,9 +187,9 @@
    },
    "passageiros": 1,
    "dentro_dos_limites": false,
-   "voos": "sem opcao ate 1 parada/24h em LATAM e Smiles; fora dos limites LATAM 2 paradas, Smiles 1 parada 27h45",
-   "cotado_em": "2026-12-24T12:58:00-03:00",
-   "expira_em": "2026-12-24T18:58:00-03:00",
+   "voos": "sem opcao ate 1 parada/24h na LATAM (Smiles nao verificada nesta rodada); fora dos limites LATAM ida 235610 mi 2 paradas 21h40, volta 176077 mi 2 paradas 24h40",
+   "cotado_em": "2026-12-24T17:38:00-03:00",
+   "expira_em": "2026-12-24T23:38:00-03:00",
    "fonte": "muse-latam-ao-vivo",
    "preco_tipo": "custo"
   },
@@ -588,20 +588,20 @@
     "flexivel": false
    },
    "passageiros": 3,
-   "milhas_pp": 131451,
+   "milhas_pp": 128282,
    "taxa_pp": 82.81,
-   "custo_rs_pp": 3481.22,
-   "milheiro": 25.85,
+   "custo_rs_pp": 3399.61,
+   "milheiro": 25.86,
    "milheiro_fonte": "faixa",
    "milheiro_janela": "24h",
    "dentro_dos_limites": true,
-   "voos": "ida NAT-BSB 18:10-21:00 direto 2h50; volta BSB-NAT 21:15-23:55 direto 2h40",
+   "voos": "ida NAT-BSB 16:10-19:00 direto 2h50; volta BSB-NAT 09:05-11:45 direto 2h40",
    "trechos": [
     {
      "sentido": "ida",
      "origem": "NAT",
      "destino": "BSB",
-     "milhas_pp": 77288,
+     "milhas_pp": 74119,
      "milheiro": 25.75,
      "milheiro_fonte": "faixa",
      "milheiro_janela": "24h"
@@ -616,8 +616,8 @@
      "milheiro_janela": "24h"
     }
    ],
-   "cotado_em": "2026-12-24T12:58:00-03:00",
-   "expira_em": "2026-12-25T00:58:00-03:00",
+   "cotado_em": "2026-12-24T17:38:00-03:00",
+   "expira_em": "2026-12-25T05:38:00-03:00",
    "fonte": "muse-latam-ao-vivo",
    "preco_tipo": "custo"
   },
@@ -731,8 +731,8 @@
    "passageiros": 1,
    "milhas_pp": 53531,
    "taxa_pp": 112.51,
-   "custo_rs_pp": 1584.61,
-   "milheiro": 27.5,
+   "custo_rs_pp": 1575.68,
+   "milheiro": 27.33,
    "milheiro_fonte": "faixa",
    "milheiro_janela": "24h",
    "dentro_dos_limites": true,
@@ -752,13 +752,13 @@
      "origem": "CGH",
      "destino": "NAT",
      "milhas_pp": 35691,
-     "milheiro": 27,
+     "milheiro": 26.75,
      "milheiro_fonte": "faixa",
      "milheiro_janela": "24h"
     }
    ],
-   "cotado_em": "2026-12-24T12:58:00-03:00",
-   "expira_em": "2026-12-25T00:58:00-03:00",
+   "cotado_em": "2026-12-24T17:38:00-03:00",
+   "expira_em": "2026-12-25T05:38:00-03:00",
    "fonte": "muse-latam-ao-vivo",
    "preco_tipo": "custo"
   },
