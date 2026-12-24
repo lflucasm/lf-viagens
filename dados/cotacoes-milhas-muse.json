@@ -1,6 +1,6 @@
 {
  "schema": 1,
- "atualizado_em": "2026-12-24T16:26:56.067128+00:00",
+ "atualizado_em": "2026-12-24T16:59:34.228205+00:00",
  "cotacoes": [
   {
    "card_hash": "08c4a99a",
@@ -187,9 +187,9 @@
    },
    "passageiros": 1,
    "dentro_dos_limites": false,
-   "voos": "sem opcao ate 1 parada/24h em LATAM e Smiles; fora dos limites LATAM 2 paradas",
-   "cotado_em": "2026-12-24T08:52:00-03:00",
-   "expira_em": "2026-12-24T14:52:00-03:00",
+   "voos": "sem opcao ate 1 parada/24h em LATAM e Smiles; fora dos limites LATAM 2 paradas, Smiles 1 parada 27h45",
+   "cotado_em": "2026-12-24T12:58:00-03:00",
+   "expira_em": "2026-12-24T18:58:00-03:00",
    "fonte": "muse-latam-ao-vivo",
    "preco_tipo": "custo"
   },
@@ -616,8 +616,8 @@
      "milheiro_janela": "24h"
     }
    ],
-   "cotado_em": "2026-12-24T08:52:00-03:00",
-   "expira_em": "2026-12-24T20:52:00-03:00",
+   "cotado_em": "2026-12-24T12:58:00-03:00",
+   "expira_em": "2026-12-25T00:58:00-03:00",
    "fonte": "muse-latam-ao-vivo",
    "preco_tipo": "custo"
   },
@@ -677,8 +677,8 @@
    "passageiros": 2,
    "milhas_pp": 89809,
    "taxa_pp": 97.44,
-   "custo_rs_pp": 2477.38,
-   "milheiro": 26.5,
+   "custo_rs_pp": 2454.92,
+   "milheiro": 26.25,
    "milheiro_fonte": "faixa",
    "milheiro_janela": "24h",
    "dentro_dos_limites": true,
@@ -689,7 +689,7 @@
      "origem": "NAT",
      "destino": "IGU",
      "milhas_pp": 46306,
-     "milheiro": 26.5,
+     "milheiro": 26.25,
      "milheiro_fonte": "faixa",
      "milheiro_janela": "24h"
     },
@@ -698,13 +698,13 @@
      "origem": "IGU",
      "destino": "NAT",
      "milhas_pp": 43503,
-     "milheiro": 26.5,
+     "milheiro": 26.25,
      "milheiro_fonte": "faixa",
      "milheiro_janela": "24h"
     }
    ],
-   "cotado_em": "2026-12-24T09:15:00-03:00",
-   "expira_em": "2026-12-24T21:15:00-03:00",
+   "cotado_em": "2026-12-24T12:58:00-03:00",
+   "expira_em": "2026-12-25T00:58:00-03:00",
    "fonte": "muse-latam-ao-vivo",
    "preco_tipo": "custo"
   },
@@ -757,8 +757,8 @@
      "milheiro_janela": "24h"
     }
    ],
-   "cotado_em": "2026-12-24T09:15:00-03:00",
-   "expira_em": "2026-12-24T21:15:00-03:00",
+   "cotado_em": "2026-12-24T12:58:00-03:00",
+   "expira_em": "2026-12-25T00:58:00-03:00",
    "fonte": "muse-latam-ao-vivo",
    "preco_tipo": "custo"
   },
