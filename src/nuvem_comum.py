@@ -253,6 +253,68 @@ def pendentes_de_notificar(supabase_url, service_key, origem, do_pdf=None):
     return itens
 
 
+# mesma regra de web/lib/conexao.ts:viagemDe
+_MESMA_CIDADE = {"CGH": "SAO", "GRU": "SAO", "VCP": "SAO", "GIG": "RIO", "SDU": "RIO"}
+
+
+def _cidade(codigo):
+    return _MESMA_CIDADE.get(codigo, codigo)
+
+
+def viagem_de(voo, todos):
+    """Trechos ligados por conexao ao `voo` (ele incluso), em ordem: chega e
+    sai da mesma cidade em ate 24h, sem voltar a cidade ja visitada."""
+    def liga(a, b):
+        chega, sai = _instante(a.get("chegada")), _instante(b.get("embarque"))
+        return bool(a.get("destino") and chega and sai
+                    and _cidade(a["destino"]) == _cidade(b.get("origem"))
+                    and timedelta(0) <= sai - chega < timedelta(hours=24))
+
+    reserva = [t for t in todos if t["id"] != voo["id"]
+               and t.get("localizador") == voo.get("localizador")
+               and t.get("emissao_id") == voo.get("emissao_id")]
+    trechos = [voo]
+    visitadas = {_cidade(voo.get("origem")), _cidade(voo.get("destino"))}
+    while True:
+        antes = [t for t in reserva if liga(t, trechos[0]) and _cidade(t.get("origem")) not in visitadas]
+        if not antes:
+            break
+        trechos.insert(0, max(antes, key=lambda t: _instante(t["chegada"])))
+        visitadas.add(_cidade(trechos[0].get("origem")))
+    while True:
+        depois = [t for t in reserva if liga(trechos[-1], t) and _cidade(t.get("destino")) not in visitadas]
+        if not depois:
+            break
+        trechos.append(min(depois, key=lambda t: _instante(t["embarque"])))
+        visitadas.add(_cidade(trechos[-1].get("destino")))
+    return trechos
+
+
+def marcar_conexoes(supabase_url, service_key, itens):
+    """Poe em cada item `conexao`: qual voo da viagem o alerta e. Sem isso a
+    mudanca do 2o voo parecia ser do voo de saida (TSTADX, 26/12/2026).
+    Falha de leitura nao segura o alerta: ele sai sem a linha."""
+    locs = sorted({i["localizador"] for i in itens if i.get("localizador")})
+    if not locs:
+        return
+    try:
+        voos = supabase_rest.select(supabase_url, service_key, "voos", {
+            "select": "id,localizador,emissao_id,origem,destino,embarque,chegada",
+            "ativo": "eq.true", "localizador": "in.(%s)" % ",".join('"%s"' % l for l in locs)})
+    except Exception as erro:
+        print("       conexoes nao lidas, alerta sai sem elas: %s" % erro)
+        return
+    por_id = {v["id"]: v for v in voos}
+    for item in itens:
+        voo = por_id.get(item.get("id"))
+        trechos = viagem_de(voo, voos) if voo else []
+        if len(trechos) < 2:
+            continue
+        rota = " → ".join([trechos[0]["origem"]] + [t["destino"] for t in trechos])
+        item["conexao"] = ("Voo de saída; tem conexão depois (%s)" % rota if trechos[0] is voo
+                           else "Voo da conexão em %s, não o de saída (%s)" % (voo["origem"], rota))
+
+
 def marcar_notificados(supabase_url, service_key, historico_ids):
     ids = [str(h) for h in historico_ids if h]
     # um PATCH por lote (id=in.(...)) em vez de um por alerta: a liberacao
@@ -455,6 +517,7 @@ def enviar_alertas(supabase_url, service_key, telegram_token, telegram_chat,
             return False, "segurada: %d alertas > teto de %d" % (len(todos), teto)
         return False, "segurada, mas o aviso falhou: %s" % erro
 
+    marcar_conexoes(supabase_url, service_key, todos)
     ok_envio, erro = enviar_em_blocos(
         supabase_url, service_key, telegram_token, telegram_chat, todos, titulo)
     if ok_envio and decisao == "liberar":

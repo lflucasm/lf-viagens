@@ -179,6 +179,8 @@ def formatar_alerta(item):
         "%s <b>%s</b>%s — %s" % (icone, item.get("localizador") or "?", cia, html.escape(titulo)),
         "   %s" % (item.get("detalhe") or "").replace(" -> ", " → "),
     ]
+    if item.get("conexao"):
+        linhas.append("   🔁 %s" % html.escape(item["conexao"]))
     if hipotese:
         linhas.append("   💡 %s" % html.escape(hipotese))
     nomes = qualidade.nomes_passageiros(item.get("passageiros")) or item.get("passageiro")
