@@ -1,6 +1,6 @@
 {
  "schema": 1,
- "atualizado_em": "2026-12-26T20:15:22.791945+00:00",
+ "atualizado_em": "2026-12-26T21:52:01.222233+00:00",
  "cotacoes": [
   {
    "card_hash": "08c4a99a",
@@ -791,50 +791,50 @@
    "tarifa": "Light",
    "rota": {
     "origens": [
-     "FOR"
+     "NAT"
     ],
     "destinos": [
-     "MAD"
+     "SSA"
     ],
-    "origem_cotada": "FOR",
-    "destino_cotado": "MAD"
+    "origem_cotada": "NAT",
+    "destino_cotado": "SSA"
    },
    "datas": {
-    "ida": "2027-09-18",
-    "volta": "2027-10-05",
+    "ida": "2027-02-05",
+    "volta": "2027-02-10",
     "flexivel": false
    },
    "passageiros": 1,
-   "milhas_pp": 264180,
-   "taxa_pp": 277.58,
-   "custo_rs_pp": 7014.17,
-   "milheiro": 25.5,
+   "milhas_pp": 112702,
+   "taxa_pp": 103.88,
+   "custo_rs_pp": 3146.83,
+   "milheiro": 27,
    "milheiro_fonte": "faixa",
    "milheiro_janela": "24h",
    "dentro_dos_limites": true,
-   "voos": "ida FOR-MAD 14:10-10:15+1 1 parada 15h05; volta MAD-FOR 12:10-15:20 direto 8h10",
+   "voos": "ida NAT-SSA 12:30-16:45 1 parada FOR 4h15; volta SSA-NAT 05:25-11:45 1 parada BSB 6h20",
    "trechos": [
     {
      "sentido": "ida",
-     "origem": "FOR",
-     "destino": "MAD",
-     "milhas_pp": 155945,
-     "milheiro": 25.5,
+     "origem": "NAT",
+     "destino": "SSA",
+     "milhas_pp": 53226,
+     "milheiro": 27,
      "milheiro_fonte": "faixa",
      "milheiro_janela": "24h"
     },
     {
      "sentido": "volta",
-     "origem": "MAD",
-     "destino": "FOR",
-     "milhas_pp": 108235,
-     "milheiro": 25.5,
+     "origem": "SSA",
+     "destino": "NAT",
+     "milhas_pp": 59476,
+     "milheiro": 27,
      "milheiro_fonte": "faixa",
      "milheiro_janela": "24h"
     }
    ],
-   "cotado_em": "2026-12-26T16:49:00-03:00",
-   "expira_em": "2026-12-27T04:49:00-03:00",
+   "cotado_em": "2026-12-26T18:37:00-03:00",
+   "expira_em": "2026-12-27T06:37:00-03:00",
    "fonte": "muse-latam-ao-vivo",
    "preco_tipo": "custo"
   },
