@@ -19,6 +19,9 @@ on:
       limite:
         description: 'Quantas buscas pegar agora (0 = so entregar, maximo 30)'
         default: '6'
+      ida_e_volta:
+        description: 'sim = sabe fazer busca de ida e volta (busca com "volta": milhas e taxa sao a soma dos dois trechos)'
+        default: 'nao'
 
 permissions:
   contents: read
@@ -36,12 +39,13 @@ jobs:
       SUPABASE_WEB_SERVICE_KEY: ${{ secrets.SUPABASE_WEB_SERVICE_KEY }}
       RESULTADOS: ${{ inputs.resultados }}
       LIMITE: ${{ inputs.limite }}
+      IDA_E_VOLTA: ${{ inputs.ida_e_volta }}
     steps:
       - name: Entregar resultados e pegar o proximo lote
         run: |
           python3 - <<'PY'
           import json, os, urllib.request
-          corpo = {"passo": "muse", "resultados": json.loads(os.environ["RESULTADOS"] or "[]"), "limite": int(os.environ["LIMITE"] or 20)}
+          corpo = {"passo": "muse", "resultados": json.loads(os.environ["RESULTADOS"] or "[]"), "limite": int(os.environ["LIMITE"] or 20), "pares": os.environ["IDA_E_VOLTA"] == "sim"}
           req = urllib.request.Request(os.environ["PAINEL_WEB_URL"] + "/api/extensao/milhas-fila", data=json.dumps(corpo).encode(),
               headers={"Content-Type": "application/json", "Authorization": "Bearer " + os.environ["SUPABASE_WEB_SERVICE_KEY"], "User-Agent": "milhas-alertas/1.0"})
           with urllib.request.urlopen(req, timeout=170) as r:
