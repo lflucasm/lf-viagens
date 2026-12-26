@@ -1,0 +1,49 @@
+name: Milhas dos alertas de voos (Muse)
+
+# Roda no repositorio PUBLICO (lflucasm/lf-viagens), onde os minutos sao livres: o Muse olha
+# a fila a cada 10 min. O arquivo do repositorio privado e a copia de origem.
+# Ponte Muse <-> aba Alertas de voos. Uma chamada faz as duas coisas: entrega os
+# resultados do lote anterior e pega o proximo lote de buscas (LATAM e Smiles).
+# "buscas" vazio = nada novo; "ocupado" = o lote anterior ainda esta com ele.
+# O painel converte em R$ e refaz a conta dos cards. A Azul fica com a extensao, que so pega
+# LATAM e Smiles que o Muse nao buscou em 30 min.
+# Instrucoes para o Muse: docs/atendimento/muse-milhas-alertas.md
+# So rota, data, milhas e taxa: nada de cliente. O log e publico.
+
+on:
+  workflow_dispatch:
+    inputs:
+      resultados:
+        description: 'JSON do lote anterior: [{"programa":"latam","origem":"NAT","destino":"GRU","data":"2027-04-25","resultado":"feita","milhas":21409,"taxa":48.26}]'
+        default: '[]'
+      limite:
+        description: 'Quantas buscas pegar agora (0 = so entregar, maximo 30)'
+        default: '6'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: milhas-alertas
+  cancel-in-progress: false
+
+jobs:
+  ponte:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      PAINEL_WEB_URL: https://lf-viagens-admin.vercel.app
+      SUPABASE_WEB_SERVICE_KEY: ${{ secrets.SUPABASE_WEB_SERVICE_KEY }}
+      RESULTADOS: ${{ inputs.resultados }}
+      LIMITE: ${{ inputs.limite }}
+    steps:
+      - name: Entregar resultados e pegar o proximo lote
+        run: |
+          python3 - <<'PY'
+          import json, os, urllib.request
+          corpo = {"passo": "muse", "resultados": json.loads(os.environ["RESULTADOS"] or "[]"), "limite": int(os.environ["LIMITE"] or 20)}
+          req = urllib.request.Request(os.environ["PAINEL_WEB_URL"] + "/api/extensao/milhas-fila", data=json.dumps(corpo).encode(),
+              headers={"Content-Type": "application/json", "Authorization": "Bearer " + os.environ["SUPABASE_WEB_SERVICE_KEY"], "User-Agent": "milhas-alertas/1.0"})
+          with urllib.request.urlopen(req, timeout=170) as r:
+              print(json.dumps(json.loads(r.read().decode()), ensure_ascii=False, indent=2))
+          PY
