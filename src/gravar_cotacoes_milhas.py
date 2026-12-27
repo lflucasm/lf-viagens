@@ -23,7 +23,8 @@ import sys
 ARQUIVO = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "dados",
                        "cotacoes-milhas-muse.json")
 STATUS = ("cotado", "sem_opcao_nos_limites", "sem_voos", "nao_verificado")
-PROGRAMAS = ("smiles", "latam", "azul")
+PROGRAMAS = ("smiles", "latam", "azul", "aa", "iberia", "copa", "lifemiles", "british", "qatar", "aeroplan", "lufthansa")
+DIAS_SEATS = 60  # os termos do seats.aero proibem mostrar em publico voo a mais de 60 dias, e este arquivo e publico
 MAX_COTACOES = 60
 # Allowlist publica (schema v1 sanitizado). observacao/preco_cliente ficam fora.
 CAMPOS = ("card_hash", "status", "programa", "tarifa", "rota", "datas",
@@ -120,6 +121,11 @@ def validar(doc):
                         v = t.get(campo)
                         if not isinstance(v, (int, float)) or isinstance(v, bool) or v <= 0:
                             _erro("%s: trecho.%s obrigatorio > 0" % (h, campo))
+        if "seats" in str(c.get("fonte")).lower():
+            limite = (agora + dt.timedelta(days=DIAS_SEATS)).date().isoformat()
+            datas = [str(d)[:10] for d in ((c.get("datas") or {}).get("ida"), (c.get("datas") or {}).get("volta")) if d]
+            if any(d > limite for d in datas):
+                _erro("%s: preco lido no seats.aero so entra para voo em ate %d dias; confirme no site do programa" % (h, DIAS_SEATS))
         saida.append(c)
     return saida
 
