@@ -16,7 +16,7 @@ Divisao de trabalho (a IA interpreta, o codigo busca, compara e decide o alerta)
                     entrou no orcamento do cliente. Preco acima do cotado nunca vira alerta. O resto fica quieto.
   5. resumos     -> 4 por dia (09h30, 13h30, 17h30, 20h30), detalhados: todos os cards, variacao vs cotado e
                     vs ontem, avisos de CRM, menor/maior preco do dia.
-  Cards em Proposta Enviada e Negociacao tambem sao checados: fora dos resumos, mesmas regras de alerta.
+  Cards das outras fases de COLUNAS tambem sao checados: fora dos resumos, mesmas regras de alerta.
   6. entrega     -> grupo Monitoramento no WhatsApp (OpenWA), ou Telegram se o OpenWA falhar (mesmo canal do Gestor).
 
 Estado (historico de precos + pedido interpretado) na tabela monitor_precos do Supabase do painel.
@@ -53,7 +53,7 @@ ARQUIVO_MILHAS_MUSE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "
 URL_MILHAS_MUSE = "https://raw.githubusercontent.com/lflucasm/lf-viagens/main/dados/cotacoes-milhas-muse.json"
 COLUNA = "Monitoramento"
 # Tambem monitoradas, mas fora dos resumos: so entram nos alertas.
-COLUNAS = (COLUNA, "Proposta Enviada", "Negociação")
+COLUNAS = (COLUNA, "Proposta Enviada", "Negociação", "Contato Agendado", "Follow-up · Reativação")
 DIAS_CONVERSA = 120
 MSGS = 200  # a conversa DESTA demanda inteira, nao so o fim: e la que o cliente diz datas, pax e o que nao aceita
 # Conversa so a partir da vespera do dia em que o card foi criado: cliente recorrente tem historico de outras
@@ -124,6 +124,11 @@ def _milhas_muse_fresca(mm):
     except (KeyError, ValueError):
         return None
     return mm if expira > dt.datetime.now(dt.timezone.utc) else None
+
+
+def _fonte_muse(mm):
+    """O preco que o Muse so viu no seats.aero pode ter horas: a mensagem nao chama de ao vivo."""
+    return "Milhas no seats.aero (conferir na cia)" if "seats" in str(mm.get("fonte")).lower() else "Milhas ao vivo (Muse)"
 
 
 def _gravar_estado(estado, cards):
@@ -451,8 +456,8 @@ def avaliar(achado, ficha, e):
         orc = achado.get("orcamento")
         oportunidade = bool((orc and preco <= orc) or _brusca(enviado, preco)) and not (enviado and preco >= enviado)
         if _avisar(al, "milhas_muse", preco, oportunidade):
-            frases.append("✈️ *Milhas ao vivo (Muse):* %s por pessoa (%s milhas %s + %s de taxa)%s" % (
-                _rs(preco), _mil(mm["milhas_pp"]), mm.get("programa"), _rs(mm.get("taxa_pp") or 0),
+            frases.append("✈️ *%s:* %s por pessoa (%s milhas %s + %s de taxa)%s" % (
+                _fonte_muse(mm), _rs(preco), _mil(mm["milhas_pp"]), mm.get("programa"), _rs(mm.get("taxa_pp") or 0),
                 " · dentro do orçamento" if orc and preco <= orc else
                 " · %+.0f%% vs o que enviamos" % _variacao(enviado, preco)[0] if enviado else ""))
     if mi and _avisar(al, "milhas", mi, _brusca(mi_base, mi, rs=None)):
@@ -527,8 +532,8 @@ def _linha_milhas_muse(mm, pax):
     if datas.get("volta"):
         quando += " a %s/%s" % (datas["volta"][8:10], datas["volta"][5:7])
     cotado = str(mm.get("cotado_em") or "")[11:16]
-    return "✈️ *Milhas ao vivo (Muse):* ≈ *%s* por pessoa%s · %s milhas %s + %s de taxa · %s%s" % (
-        _rs(preco), " (total %s para %d)" % (_rs(preco * pax), pax) if pax > 1 else "",
+    return "✈️ *%s:* ≈ *%s* por pessoa%s · %s milhas %s + %s de taxa · %s%s" % (
+        _fonte_muse(mm), _rs(preco), " (total %s para %d)" % (_rs(preco * pax), pax) if pax > 1 else "",
         _mil(mm["milhas_pp"]), mm.get("programa"), _rs(mm.get("taxa_pp") or 0), quando,
         " · cotado às %s" % cotado if cotado else "")
 
@@ -635,7 +640,8 @@ def rodar(plano=False, agora=None, forcar=None):
         print("aviso: sem estado (%s) - plano segue como 1a checagem" % e)
         estado = {}
     milhas_muse = _ler_milhas_muse()
-    fichas = contexto(agora)
+    # Monitoramento primeiro: o tempo do comprarviagem por rodada e limitado, e os resumos sao dessa coluna
+    fichas = sorted(contexto(agora), key=lambda f: COLUNAS.index(f["coluna"]))
     alertas, cartoes, mexidos = [], [], []
     diario = estado.setdefault("_diario", {})  # dia em que a abertura / o fechamento ja foram enviados
     hoje, hora = agora.date().isoformat(), agora.strftime("%H:%M")
@@ -660,7 +666,7 @@ def rodar(plano=False, agora=None, forcar=None):
                       "orcamento": p.get("orcamento_por_pessoa") or None, "passageiros": p["passageiros"],
                       "monitorar": p["monitorar"], "milhas_muse": milhas_muse.get(hashlib.sha1(str(cid).encode()).hexdigest()[:8])}
             if p["monitorar"]:
-                recente = preco_recente(e, achado["busca"], agora, tipo)
+                recente = preco_recente(e, achado["busca"], agora, tipo if f["coluna"] == COLUNA else None)  # as outras nao saem no resumo
                 if recente:
                     achado["pagante"], achado["google_ok"] = recente, True
                 else:
@@ -681,7 +687,7 @@ def rodar(plano=False, agora=None, forcar=None):
                 cartoes.append({"ficha": f, "achado": achado, "e": e, "frases": frases})
             if frases and (achado["pagante"] or {}).get("fonte") == "comprarviagem":
                 achado["pagante"]["google"] = conferir_google(gv, p, achado["pagante"])
-            e["coluna"] = f["coluna"]  # o ler-monitoramento expoe: fila do Muse cobre as 3 colunas
+            e["coluna"] = f["coluna"]  # o ler-monitoramento expoe: fila do Muse cobre todas as COLUNAS
             if frases:
                 e["ultimo_alerta_em"] = agora.isoformat(timespec="minutes")
                 alertas.append({"ficha": f, "achado": achado, "frases": frases})

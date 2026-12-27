@@ -99,6 +99,9 @@ assert mp.avaliar(dict(cotado, pagante={"valor": 1900.0}), barato, e) == fr
 muse = lambda v: {"comparavel": True, "milhas_muse": {"status": "cotado", "custo_rs_pp": v, "milhas_pp": 10000,
                                                       "expira_em": "2099-01-01T00:00:00Z"}, "orcamento": 2500.0}
 assert mp.avaliar(muse(2100.0), barato, est()) == [] and mp.avaliar(muse(1900.0), barato, est())
+assert "ao vivo (Muse)" in mp.avaliar(muse(1900.0), barato, est())[0]
+visto = muse(1900.0); visto["milhas_muse"]["fonte"] = "seats.aero"
+assert "seats.aero (conferir na cia)" in mp.avaliar(visto, barato, est())[0] and "ao vivo" not in mp._linha_milhas_muse(visto["milhas_muse"], 2)
 assert not mp.no_orcamento(dict(ach, orcamento=None)) and not mp.no_orcamento(dict(ach, orcamento=2000.0))
 txt = mp.mensagem([{"ficha": {"cliente": "Cliente X", "titulo": "Lisboa", "responsavel": None, "passageiros": 2},
                     "achado": ach, "frases": fr}], ["Ana", "Bia"])
