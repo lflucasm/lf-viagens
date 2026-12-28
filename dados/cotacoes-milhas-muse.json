@@ -1,6 +1,6 @@
 {
  "schema": 1,
- "atualizado_em": "2026-12-28T12:05:28.397306+00:00",
+ "atualizado_em": "2026-12-28T13:45:45.426348+00:00",
  "cotacoes": [
   {
    "card_hash": "08c4a99a",
@@ -163,19 +163,19 @@
    "passageiros": 2,
    "milhas_pp": 68312,
    "taxa_pp": 308.44,
-   "custo_rs_pp": 2167.51,
-   "milheiro": 27.21,
+   "custo_rs_pp": 2157.75,
+   "milheiro": 27.07,
    "milheiro_fonte": "faixa",
    "milheiro_janela": "24h",
    "dentro_dos_limites": true,
-   "voos": "ida REC-SCL 10:55-21:00 1 parada GRU 10h05; volta SCL-REC 08:45-17:10 1 parada BSB 8h25",
+   "voos": "ida REC-SCL 10:55-21:00 1 parada GRU 10h05; volta SCL-REC 08:45-17:10 1 parada BSB 8h25 (confirmado 10:40)",
    "trechos": [
     {
      "sentido": "ida",
      "origem": "REC",
      "destino": "SCL",
      "milhas_pp": 39035,
-     "milheiro": 27,
+     "milheiro": 26.75,
      "milheiro_fonte": "faixa",
      "milheiro_janela": "24h"
     },
@@ -189,8 +189,8 @@
      "milheiro_janela": "24h"
     }
    ],
-   "cotado_em": "2026-12-28T09:00:00-03:00",
-   "expira_em": "2026-12-28T21:00:00-03:00",
+   "cotado_em": "2026-12-28T10:40:00-03:00",
+   "expira_em": "2026-12-28T22:40:00-03:00",
    "fonte": "muse-latam-ao-vivo",
    "preco_tipo": "custo"
   },
@@ -349,6 +349,80 @@
    "preco_tipo": "custo"
   },
   {
+   "card_hash": "7ea8e1d9",
+   "status": "cotado",
+   "programa": "latam",
+   "tarifa": "Light",
+   "rota": {
+    "origens": [
+     "NAT"
+    ],
+    "destinos": [
+     "FOR"
+    ],
+    "origem_cotada": "NAT",
+    "destino_cotado": "FOR"
+   },
+   "datas": {
+    "ida": "2027-01-11",
+    "volta": null,
+    "flexivel": true
+   },
+   "passageiros": 1,
+   "milhas_pp": 29185,
+   "taxa_pp": 48.26,
+   "custo_rs_pp": 850.85,
+   "milheiro": 27.5,
+   "milheiro_fonte": "faixa",
+   "milheiro_janela": "24h",
+   "dentro_dos_limites": true,
+   "voos": "ida NAT-FOR 12:30-13:35 direto 1h05 (so ida; mesmo preco 12/01)",
+   "trechos": [
+    {
+     "sentido": "ida",
+     "origem": "NAT",
+     "destino": "FOR",
+     "milhas_pp": 29185,
+     "milheiro": 27.5,
+     "milheiro_fonte": "faixa",
+     "milheiro_janela": "24h"
+    }
+   ],
+   "cotado_em": "2026-12-28T10:40:00-03:00",
+   "expira_em": "2026-12-28T22:40:00-03:00",
+   "fonte": "muse-latam-ao-vivo",
+   "preco_tipo": "custo"
+  },
+  {
+   "card_hash": "8768d8fc",
+   "status": "sem_opcao_nos_limites",
+   "programa": "latam",
+   "tarifa": "Light",
+   "rota": {
+    "origens": [
+     "REC"
+    ],
+    "destinos": [
+     "LIS",
+     "FCO"
+    ],
+    "origem_cotada": "REC",
+    "destino_cotado": "LIS"
+   },
+   "datas": {
+    "ida": "2027-01-27",
+    "volta": "2027-02-06",
+    "flexivel": true
+   },
+   "passageiros": 2,
+   "dentro_dos_limites": false,
+   "voos": "sem ida ate 1 parada/12h na LATAM (mais barata 149833 mi, 22h15) nem Smiles no seats.aero (14h30+)",
+   "cotado_em": "2026-12-28T10:40:00-03:00",
+   "expira_em": "2026-12-28T16:40:00-03:00",
+   "fonte": "muse-latam-ao-vivo",
+   "preco_tipo": "custo"
+  },
+  {
    "card_hash": "894f788f",
    "status": "nao_verificado",
    "programa": "latam",
@@ -373,6 +447,60 @@
    "voos": "LATAM nao verificada nesta rodada (busca demorando, 2 tentativas); seats.aero so Smiles sem taxa exibida",
    "cotado_em": "2026-12-28T09:00:00-03:00",
    "expira_em": "2026-12-28T15:00:00-03:00",
+   "fonte": "muse-latam-ao-vivo",
+   "preco_tipo": "custo"
+  },
+  {
+   "card_hash": "8f78f923",
+   "status": "cotado",
+   "programa": "latam",
+   "tarifa": "Basic",
+   "rota": {
+    "origens": [
+     "GIG"
+    ],
+    "destinos": [
+     "AEP"
+    ],
+    "origem_cotada": "GIG",
+    "destino_cotado": "AEP"
+   },
+   "datas": {
+    "ida": "2027-06-10",
+    "volta": "2027-06-19",
+    "flexivel": true
+   },
+   "passageiros": 2,
+   "milhas_pp": 47907,
+   "taxa_pp": 503.04,
+   "custo_rs_pp": 1840.2,
+   "milheiro": 27.84,
+   "milheiro_fonte": "faixa",
+   "milheiro_janela": "24h",
+   "dentro_dos_limites": true,
+   "voos": "ida GIG-AEP 07:10-10:15 direto 3h05; volta AEP-GIG 12:45-15:40 direto 2h55",
+   "trechos": [
+    {
+     "sentido": "ida",
+     "origem": "GIG",
+     "destino": "AEP",
+     "milhas_pp": 28192,
+     "milheiro": 27.5,
+     "milheiro_fonte": "faixa",
+     "milheiro_janela": "24h"
+    },
+    {
+     "sentido": "volta",
+     "origem": "AEP",
+     "destino": "GIG",
+     "milhas_pp": 19715,
+     "milheiro": 28.5,
+     "milheiro_fonte": "faixa",
+     "milheiro_janela": "24h"
+    }
+   ],
+   "cotado_em": "2026-12-28T10:40:00-03:00",
+   "expira_em": "2026-12-28T22:40:00-03:00",
    "fonte": "muse-latam-ao-vivo",
    "preco_tipo": "custo"
   },
@@ -482,6 +610,60 @@
    ],
    "cotado_em": "2026-12-28T09:00:00-03:00",
    "expira_em": "2026-12-28T21:00:00-03:00",
+   "fonte": "muse-latam-ao-vivo",
+   "preco_tipo": "custo"
+  },
+  {
+   "card_hash": "9b6fb66c",
+   "status": "cotado",
+   "programa": "latam",
+   "tarifa": "Light",
+   "rota": {
+    "origens": [
+     "MCZ"
+    ],
+    "destinos": [
+     "SDU"
+    ],
+    "origem_cotada": "MCZ",
+    "destino_cotado": "SDU"
+   },
+   "datas": {
+    "ida": "2027-04-28",
+    "volta": "2027-05-03",
+    "flexivel": false
+   },
+   "passageiros": 4,
+   "milhas_pp": 45417,
+   "taxa_pp": 116.44,
+   "custo_rs_pp": 1382.17,
+   "milheiro": 28.12,
+   "milheiro_fonte": "faixa",
+   "milheiro_janela": "24h",
+   "dentro_dos_limites": true,
+   "voos": "ida MCZ-SDU 04:40-10:30 1 parada 5h50; volta SDU-MCZ 18:05-23:40 1 parada 5h35",
+   "trechos": [
+    {
+     "sentido": "ida",
+     "origem": "MCZ",
+     "destino": "SDU",
+     "milhas_pp": 16764,
+     "milheiro": 28.5,
+     "milheiro_fonte": "faixa",
+     "milheiro_janela": "24h"
+    },
+    {
+     "sentido": "volta",
+     "origem": "SDU",
+     "destino": "MCZ",
+     "milhas_pp": 28653,
+     "milheiro": 27.5,
+     "milheiro_fonte": "faixa",
+     "milheiro_janela": "24h"
+    }
+   ],
+   "cotado_em": "2026-12-28T10:40:00-03:00",
+   "expira_em": "2026-12-28T22:40:00-03:00",
    "fonte": "muse-latam-ao-vivo",
    "preco_tipo": "custo"
   },
@@ -675,6 +857,36 @@
    ],
    "cotado_em": "2026-12-28T09:00:00-03:00",
    "expira_em": "2026-12-28T21:00:00-03:00",
+   "fonte": "muse-latam-ao-vivo",
+   "preco_tipo": "custo"
+  },
+  {
+   "card_hash": "cc91e8fc",
+   "status": "nao_verificado",
+   "programa": "latam",
+   "tarifa": "Light",
+   "rota": {
+    "origens": [
+     "NAT",
+     "GIG",
+     "GRU"
+    ],
+    "destinos": [
+     "JFK"
+    ],
+    "origem_cotada": "GRU",
+    "destino_cotado": "JFK"
+   },
+   "datas": {
+    "ida": "2027-01-31",
+    "volta": "2027-02-09",
+    "flexivel": true
+   },
+   "passageiros": 10,
+   "dentro_dos_limites": false,
+   "voos": "LATAM nao verificada (busca demorando, 3 tentativas); seats.aero so american sem confirmacao de 10 assentos",
+   "cotado_em": "2026-12-28T10:40:00-03:00",
+   "expira_em": "2026-12-28T16:40:00-03:00",
    "fonte": "muse-latam-ao-vivo",
    "preco_tipo": "custo"
   },
