@@ -1,6 +1,6 @@
 {
  "schema": 1,
- "atualizado_em": "2026-12-28T20:10:10.571433+00:00",
+ "atualizado_em": "2026-12-28T21:41:33.219197+00:00",
  "cotacoes": [
   {
    "card_hash": "08c4a99a",
@@ -204,7 +204,7 @@
    "card_hash": "4f76de43",
    "status": "cotado",
    "programa": "latam",
-   "tarifa": "Light",
+   "tarifa": "Basic",
    "rota": {
     "origens": [
      "MCZ",
@@ -250,8 +250,8 @@
      "milheiro_janela": "24h"
     }
    ],
-   "cotado_em": "2026-12-28T16:58:00-03:00",
-   "expira_em": "2026-12-29T04:58:00-03:00",
+   "cotado_em": "2026-12-28T18:35:00-03:00",
+   "expira_em": "2026-12-29T06:35:00-03:00",
    "fonte": "muse-latam-ao-vivo",
    "preco_tipo": "custo"
   },
