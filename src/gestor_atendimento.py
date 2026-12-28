@@ -69,12 +69,14 @@ EX_EQUIPE = {x.strip().lower() for x in (config.gestor_ex_equipe or "").split(",
 # So eles entram no equilibrio de carga e nas sugestoes de "quem assume". Vazio = sem equilibrio.
 ATENDENTES = [x.strip() for x in (config.gestor_atendentes or "").split(",") if x.strip()]
 COLUNAS_MOVEIS = ("Follow-up · Sem resposta", "Follow-up · Reativação", "Monitoramento", "Não fechou")
-# Colunas de perda criadas depois (sem column_key fixo): o card ali esta encerrado e nao vira tarefa.
-COLUNAS_ENCERRADAS = ("Não voltou",)
+# Fechado = pago e bilhete enviado; falta so o dono lancar os dados financeiros e mover para Aprovado.
+COLUNA_FECHADO = "Fechado"
+# Colunas criadas depois (sem column_key fixo) em que o card esta encerrado e nao vira tarefa.
+COLUNAS_ENCERRADAS = ("Não voltou", COLUNA_FECHADO)
 # Etapas do Funil Comercial que a IA pode indicar como a certa para o card, lendo a conversa (revisao das 21h).
 # O VollyChat fica de fora: as etiquetas e o funil de la sao da Luna; quem segue o cliente e o card do CRM.
 ETAPAS_CRM = ("Aguardando Atendimento", "Em Cotação", "Monitoramento", "Proposta Enviada", "Negociação",
-              "Follow-up · Sem resposta", "Follow-up · Reativação", "Fechamento", "Emissão", "Aprovado", "Perdido")
+              "Follow-up · Sem resposta", "Follow-up · Reativação", "Emissão", COLUNA_FECHADO, "Perdido")
 # Pos-venda (remarcacao, check-in, assento, reembolso...) e do dono do negocio (GESTOR_POS_VENDA, primeiro nome):
 # o bloco 🛎️ e gerado aqui, em codigo, e nunca vira tarefa de atendente. O sinal vem das etiquetas do VollyChat.
 POS_VENDA_DONO = (config.gestor_pos_venda or "").strip()
@@ -195,17 +197,17 @@ def _tags(conversa):
 
 # --- CRM -------------------------------------------------------------
 
-def situacao_dos_cards(placements, funis):
+def situacao_dos_cards(placements, funis, fechados=()):
     """id curto da cotacao -> 'fechou' | 'perdeu' | 'aberto (<coluna>)'.
     Uma cotacao pode estar no Comercial (perdido) e na Recuperacao ao mesmo
-    tempo: ganho/recuperado em qualquer funil vale venda."""
+    tempo: ganho/recuperado em qualquer funil vale venda. `fechados`: column_keys da coluna Fechado."""
     cols = defaultdict(set)
     for p in placements:
         if funis.get(p.get("funnel_id")) in FUNIS_VENDA:
             cols[p["quote_id"][:8]].add(p["column_key"])
     out = {}
     for q, cs in cols.items():
-        if cs & {"ganho", "recuperado"}:
+        if cs & {"ganho", "recuperado", *fechados}:
             out[q] = "fechou"
         elif cs <= {"perdido", "perdido_recente"}:
             out[q] = "perdeu"
@@ -231,7 +233,7 @@ SECOES_IA = ("fechar", "followups", "novas", "monitoramento", "demais", "aguarda
 
 def secao_do_card(c):
     """Secao pela coluna do CRM (o codigo decide; a IA so pode subir para 'fechar' ou mandar para 'demais'/'aguardar')."""
-    if c["coluna"] in ("Emissão", "Fechamento"):
+    if c["coluna"] == "Emissão":
         return "fechar"
     if c.get("esperando_h"):
         return "followups"
@@ -364,7 +366,8 @@ def coletar_crm(agora, desde):
         f = _fone(c.get("phone"))
         if f:
             fone_cliente[f] = c["id"]
-    return cards, mov, fone_cliente, situacao_dos_cards(placements, funis), pos_venda
+    return cards, mov, fone_cliente, situacao_dos_cards(
+        placements, funis, [k for (_, k), t in titulos.items() if t == COLUNA_FECHADO]), pos_venda
 
 
 # --- chat ------------------------------------------------------------
@@ -957,19 +960,18 @@ def _andou(c, desde):
 
 
 # Etapa -> tarefa do consultor (as da secao "A etapa certa do card" do playbook): a checagem nao usa IA
-TAREFA_ETAPA = {"Fechamento": "fechar hoje: cobrar o pagamento ou os dados dos passageiros",
-                "Emissão": "emitir e mandar o bilhete",
+TAREFA_ETAPA = {"Emissão": "fechar hoje: pagamento, dados dos passageiros e bilhete",
                 "Negociação": "tratar a objeção e combinar a data de retorno",
                 "Proposta Enviada": "confirmar que recebeu e perguntar se atende",
                 "Follow-up · Sem resposta": "fazer um toque pessoal: pergunta curta, áudio ou ligação",
                 "Em Cotação": "enviar a cotação"}
-ORDEM_ETAPA = {"Fechamento": 0, "Emissão": 0, "Negociação": 1, "Proposta Enviada": 2, "Follow-up · Sem resposta": 3, "Em Cotação": 4}
+ORDEM_ETAPA = {"Emissão": 0, "Negociação": 1, "Proposta Enviada": 2, "Follow-up · Sem resposta": 3, "Em Cotação": 4}
 
 
 def vender_hoje(cards):
-    """Cards do Funil Comercial em que ainda da para vender hoje, sem IA: Fechamento e Emissao sempre; Negociacao e
+    """Cards do Funil Comercial em que ainda da para vender hoje, sem IA: Emissao sempre; Negociacao e
     Proposta Enviada parados ha 1 dia ou mais; qualquer etapa com tarefa e follow-up de hoje ou atrasado. Fora: retorno
-    combinado (a Luna agendou a pedido do cliente ou de atendente: ninguem fala antes). Fechamento primeiro, depois valor."""
+    combinado (a Luna agendou a pedido do cliente ou de atendente: ninguem fala antes). Emissao primeiro, depois valor."""
     saida = []
     for c in cards.values():
         if c.get("funil", "Funil Comercial") != "Funil Comercial" or c["coluna"] not in TAREFA_ETAPA:
@@ -978,7 +980,7 @@ def vender_hoje(cards):
         if luna and luna.get("quem_agendou") != "Luna decidiu":
             continue
         venc = (c.get("followup") or "").startswith(("hoje", "atrasado"))
-        if c["coluna"] in ("Fechamento", "Emissão") or venc or (
+        if c["coluna"] == "Emissão" or venc or (
                 c["coluna"] in ("Negociação", "Proposta Enviada") and (c.get("dias_na_coluna") or 0) >= 1):
             saida.append(c)
     return sorted(saida, key=lambda c: (ORDEM_ETAPA[c["coluna"]], -float(c.get("valor") or 0)))
@@ -998,7 +1000,7 @@ def _luna_hoje(agenda_luna, agora):
 def checagem(cards, esperando, conversas_pv=(), turno="meio", quentes=(), agora=None, mov=None, em_jogo=None,
              monitorar=(), desde_h=None, agenda_luna=()):
     """Checagem das 13h (meio) e das 17h (tarde), sem IA, numa mensagem so (+ pos-venda do dono). Abertura: dinheiro em
-    aberto, o que da para vender hoje e o placar desde o bom dia. Por atendente: cards para vender hoje (Fechamento,
+    aberto, o que da para vender hoje e o placar desde o bom dia. Por atendente: cards para vender hoje (Emissao,
     Negociacao, Proposta parada...), cliente esperando ha 3h+ e cotacao nova parada ha 2h+ (so ate 48h; acima e
     follow-up, vai no briefing), quentes da manha que nao andaram, monitoramento do time todo e o que andou. Card sem
     responsavel vai para o bloco "Sem dono", que marca os atendentes. `desde_h`: horas desde o bom
