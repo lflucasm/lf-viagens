@@ -49,6 +49,8 @@ pl = [{"funnel_id": "fc", "quote_id": "aaaaaaaa-1", "column_key": "perdido"},
       {"funnel_id": "pv", "quote_id": "dddddddd-1", "column_key": "concluido"}]
 sit = g.situacao_dos_cards(pl, funis)
 assert sit == {"aaaaaaaa": "fechou", "bbbbbbbb": "perdeu", "cccccccc": "aberto (proposta)"}
+assert g.situacao_dos_cards(pl, funis, ["proposta"])["cccccccc"] == "fechou"  # coluna Fechado = pago e bilhete enviado
+assert "Fechado" in g.COLUNAS_ENCERRADAS and "Fechado" in g.ETAPAS_CRM and "Aprovado" not in g.ETAPAS_CRM  # Aprovado e so do dono
 
 # previsoes: vale a ultima de cada card; placar por faixa de chance
 linhas = [{"criado_em": "2026-12-01T11:00:00+00:00", "previsoes": [
@@ -95,7 +97,7 @@ assert g.equilibrar(cs, []) == [] and g.equilibrar(cs, ["A"]) == []
 
 # responsavel do CRM com outra grafia ("yasmim ..." x "Yasmin") nao vira "Sem dono"; ex-equipe e o dono, sim
 g.ATENDENTES, g.EX_EQUIPE = ["Bruno", "Yasmin"], {"caio"}
-assert g._responsavel("yasmim fulana de tal") == g._responsavel("YASMIN") == "Yasmin"
+assert g._responsavel("yasmim sobrenome teste") == g._responsavel("YASMIN") == "Yasmin"
 assert g._responsavel("Bruno da Cunha Moura") == "Bruno"
 assert g._responsavel("Caio Fernando") is None and g._responsavel("Lucas Fellype") is None and g._responsavel(None) is None
 
@@ -150,11 +152,11 @@ assert "✅ *Sem pendência*: @Carla (andou: Lu (Proposta Enviada))" in ana and 
 assert not g.quentes_da_manha(hist, dict(cs, **{"1": dict(cs["1"], coluna="Proposta Enviada", horas_na_coluna=1)}), agora)[0]["parado"]
 assert g.quentes_da_manha([], cs, agora) == []
 
-# dinheiro primeiro: Fechamento sempre, Negociacao/Proposta parada 1 dia+, follow-up vencido; retorno combinado, recuperacao e
+# dinheiro primeiro: Emissao sempre, Negociacao/Proposta parada 1 dia+, follow-up vencido; retorno combinado, recuperacao e
 # card novo ficam de fora; sem responsavel vai para o "Sem dono" (marca todos); monitoramento e do time todo; pode repetir
 c = lambda i, cli, col, **k: dict({"id": i, "cliente": cli, "coluna": col, "funil": "Funil Comercial", "titulo": "T" + i, "valor": 1000,
                                   "responsavel": "Ana", "dias_na_coluna": 3, "horas_na_coluna": 72}, **k)
-cs3 = {"f": c("f", "Paulo", "Fechamento", valor=12000, responsavel=None, dias_na_coluna=0, horas_na_coluna=20),
+cs3 = {"f": c("f", "Paulo", "Emissão", valor=12000, responsavel=None, dias_na_coluna=0, horas_na_coluna=20),
        "n": c("n", "Marta", "Negociação", valor=38000, followup="atrasado desde 2026-12-09"),
        "p": c("p", "Lia", "Proposta Enviada", valor=9000, responsavel="Carla"),
        "p0": c("p0", "Novo", "Proposta Enviada", dias_na_coluna=0, horas_na_coluna=5),                       # proposta de hoje: Luna toca
@@ -174,7 +176,7 @@ assert "Jan" not in t and "Rec" not in t and "Novo" not in t and "Mon (" not in 
 assert "🤖 *Luna* ainda faz 1 follow-up hoje" in t                                                  # so o das 15h: o das 12h passou, o de amanha nao
 assert t.count("*Esp*") == 2                                             # esperando resposta e tambem para vender hoje
 assert ("🙋 *Sem dono* · @Ana @Carla, quem assumir responde · 1 pendência\n\n💰 *Onde dá para vender hoje*\n"
-        "1. *Paulo* · Tf · R$ 12 mil\n   → Fechar hoje: cobrar o pagamento ou os dados dos passageiros (Fechamento há 20h)") in t, t
+        "1. *Paulo* · Tf · R$ 12 mil\n   → Fechar hoje: pagamento, dados dos passageiros e bilhete (Emissão há 20h)") in t, t
 assert "→ Tratar a objeção e combinar a data de retorno (Negociação há 3 dias · follow-up atrasado)" in t
 assert "→ Confirmar que recebeu e perguntar se atende (Proposta Enviada há 3 dias)" in t
 # monitoramento: uma linha para o time todo, na abertura, do mais atrasado para o menos
@@ -207,6 +209,25 @@ assert g.bloco_pos_venda(cards_pv, []) == "" and g.bloco_pos_venda([], []) == ""
 # meio: so pos-venda esperando >= 2h; pos-venda sozinho ja gera mensagem
 m4 = "\n".join(g.checagem({}, [], conv_pv + [{"contato": "Zed", "tipos": ["Check-in"], "card": "T", "embarque_em_dias": 1, "horas_esperando": 1}]))
 assert "*Rita*" in m4 and "Zed" not in m4 and "Leo" not in m4
+# pos-venda pelo tom da conversa (a etiqueta e so dica): reembolso + cotacao de hotel na mesma conversa = nos 2 blocos;
+# etiqueta velha sem pedido aberto = fora do pos-venda; conversa sem etiqueta pedindo check-in = pos-venda
+_pv = lambda nome, tipos, h=None: {"contato": nome, "tipos": tipos, "card": None, "embarque_em_dias": None, "horas_esperando": h}
+cv = [{"id": "conv-a", "contato": "Leandro", "horas_esperando": 20, "dono": None, "pos_venda_dica": _pv("Leandro", ["Reembolso", "Bagagem"], 20)},
+      {"id": "conv-b", "contato": "Velha", "horas_esperando": 3, "dono": None, "pos_venda_dica": _pv("Velha", ["Check-in"], 3)},
+      {"id": "conv-c", "contato": "Sem etiqueta", "horas_esperando": 6, "dono": None, "pos_venda_dica": None},
+      {"id": "conv-d", "contato": "Esquecida", "horas_esperando": 2, "dono": None, "pos_venda_dica": _pv("Esquecida", ["Assento"], 2)}]
+its_pv = g.itens_da_fila({}, cv)
+ia_pv = [{"id": "conv-a", "assunto": "Hotel", "acao": "cotar hotel", "motivo": "pediu cotação", "secao": "novas", "chance_pct": None,
+          "prioridade": 50, "pos_venda": True, "tipos_pos_venda": ["Reembolso"]},
+         {"id": "conv-b", "assunto": "", "acao": "", "motivo": "", "secao": "ignorar", "chance_pct": None, "prioridade": 0,
+          "pos_venda": False, "tipos_pos_venda": []},
+         {"id": "conv-c", "assunto": "", "acao": "", "motivo": "", "secao": "ignorar", "chance_pct": None, "prioridade": 0,
+          "pos_venda": True, "tipos_pos_venda": ["Check-in"]}]
+conv_ia = g.pos_venda_da_ia(its_pv, ia_pv, [cv[0]["pos_venda_dica"], cv[1]["pos_venda_dica"], cv[3]["pos_venda_dica"]])
+assert [(c["contato"], c["tipos"]) for c in conv_ia] == [("Leandro", ["Reembolso"]), ("Sem etiqueta", ["Check-in"]), ("Esquecida", ["Assento"])]
+assert conv_ia[0]["horas_esperando"] == 20 and conv_ia[1]["horas_esperando"] == 6        # horas da conversa, mesmo sem dica
+venda = {i["id"] for i in g.aplicar_ia(its_pv, ia_pv)}
+assert "conv-a" in venda and "conv-b" not in venda and "conv-c" not in venda               # Leandro segue na venda tambem
 # perda definitiva (desistiu/comprou fora) nao vira follow-up; preco e "nao respondeu" continuam
 assert all(g.perda_definitiva(m) for m in ("Desistiu da viagem", "Comprou direto com a companhia", "Comprou com concorrente", "Usou milhas proprias"))
 assert not any(g.perda_definitiva(m) for m in (None, "Preço acima do orçamento", "Não respondeu mais", "Aguardando resposta de terceiros"))
@@ -276,14 +297,21 @@ ia = [{"id": "c7", "assunto": "NAT → SP", "acao": "ligar e fechar o pagamento.
       {"id": "c4", "assunto": "a", "acao": "b", "motivo": "sem resposta há 9 dias", "secao": "novas", "chance_pct": None,
        "prioridade": 50, "etapa_certa": "Follow-up · Sem resposta"},
       {"id": "c5", "assunto": "a", "acao": "b", "motivo": "cliente aprovou", "secao": "fechar", "chance_pct": None,
-       "prioridade": 60, "etapa_certa": "Fechamento", "motivo_etapa": "aprovou e mandou dados em 09/12"},
+       "prioridade": 60, "etapa_certa": "Emissão", "motivo_etapa": "aprovou e mandou dados em 09/12"},
       {"id": "c6", "assunto": "a", "acao": "b", "motivo": "c", "secao": "followups", "chance_pct": None,
        "prioridade": 10, "etapa_certa": "inventada"},
       {"id": "conv-2", "assunto": "", "acao": "", "motivo": "", "secao": "ignorar", "chance_pct": None, "prioridade": 0}]
 its = g.aplicar_ia(its, ia)
 sec = {i["id"]: i["secao"] for i in its}
 assert sec["c7"] == "fechar" and sec["c2"] == "demais" and sec["c4"] == "followups"  # card nao e ignorado; coluna manda
-assert sec["c8"] == "puxar" and sec["c11"] == "followups" and "conv-2" not in sec and sec["conv-1"] == "novas"
+assert sec["c8"] == "puxar" and sec["c11"] == "negociacao" and "conv-2" not in sec and sec["conv-1"] == "novas"  # esperando = negociacao
+# ordem: fechar > negociacao/proposta > cotacao nova > follow-up frio > monitoramento; proposta fria (>5 dias) vira follow-up
+assert g.SECOES[:5] == ("fechar", "negociacao", "novas", "followups", "monitoramento")
+assert [g.secao_do_card(_k("c%d" % i, "X", col, "Ana", d, **kw)) for i, (col, d, kw) in enumerate([
+    ("Emissão", 1, {}), ("Negociação", 30, {}), ("Proposta Enviada", 3, {}), ("Proposta Enviada", 9, {}),
+    ("Proposta Enviada", 9, {"esperando_h": 4}), ("Em Cotação", 1, {}), ("Em Cotação", 1, {"esperando_h": 4}),
+    ("Follow-up · Sem resposta", 9, {}), ("Follow-up · Sem resposta", 9, {"esperando_h": 4}), ("Monitoramento", 9, {})], 1)] == [
+    "fechar", "negociacao", "negociacao", "followups", "negociacao", "novas", "novas", "followups", "negociacao", "monitoramento"]
 assert [{k: v for k, v in x.items() if k != "acao"} for x in g.previsoes_dos_itens(its)] == [
     {"quote_id": "c7", "cliente": "Ot", "chance_pct": 85, "motivo": "pediu para emitir"}] and g.previsoes_dos_itens(its)[0]["acao"]
 msgs = g.montar_blocos(its, ["Ana", "Bia"], {"Ana": 38000})
@@ -320,7 +348,7 @@ for it in its:
 d = {x["cliente"]: x for x in g.divergencias_funil(its)}
 # Lu: etapa certa = coluna atual; Ni: etapa inventada pela IA; sem etapa_certa: nada
 assert set(d) == {"Mo"}, d
-assert d["Mo"] == {"dono": "Ana", "cliente": "Mo", "acao": "mover de Follow-up · Sem resposta para Fechamento (aprovou e mandou dados em 09/12)"}
+assert d["Mo"] == {"dono": "Ana", "cliente": "Mo", "acao": "mover de Follow-up · Sem resposta para Emissão (aprovou e mandou dados em 09/12)"}
 bl = g.anexar_funil(["@Ana · 3 clientes\n\nx", "🙋 *Sem dono* · quem assumir"], [d["Mo"], {"dono": None, "cliente": "Kim", "acao": "y"},
                                                                                {"dono": "Caio", "cliente": "Teo", "acao": "z"}])
 assert bl[0].endswith("🧭 *Funil: card do CRM x conversa* (1)\n• *Mo*: " + d["Mo"]["acao"])

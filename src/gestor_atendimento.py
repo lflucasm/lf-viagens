@@ -227,17 +227,24 @@ def _acionavel(c):
     return c["coluna"] != "Não fechou" or (c.get("followup") or "").startswith(("atrasado", "hoje"))
 
 
-SECOES = ("fechar", "followups", "novas", "monitoramento", "demais")  # ordem de trabalho
-SECOES_IA = ("fechar", "followups", "novas", "monitoramento", "demais", "aguardar", "ignorar")
+# Ordem de trabalho: fechar > negociacao/proposta enviada > cotacao nova > follow-up frio > monitoramento.
+# "followups" = so o follow-up frio (a Luna ja toca a maior parte): o que tem preco na mesa vai para "negociacao".
+SECOES = ("fechar", "negociacao", "novas", "followups", "monitoramento", "demais")
+SECOES_IA = SECOES + ("aguardar", "ignorar")
+PROPOSTA_FRIA_DIAS = 5  # playbook: Proposta Enviada ha mais de 5 dias sem resposta vira follow-up pessoal
 
 
 def secao_do_card(c):
     """Secao pela coluna do CRM (o codigo decide; a IA so pode subir para 'fechar' ou mandar para 'demais'/'aguardar')."""
     if c["coluna"] == "Emissão":
         return "fechar"
-    if c.get("esperando_h"):
-        return "followups"
-    if c["coluna"] in ("Aguardando Atendimento", "Em Cotação"):
+    nova = c["coluna"] in ("Aguardando Atendimento", "Em Cotação")
+    if c["coluna"] in ("Negociação", "Proposta Enviada") and (
+            c.get("esperando_h") or c["coluna"] == "Negociação" or (c.get("dias_na_coluna") or 0) <= PROPOSTA_FRIA_DIAS):
+        return "negociacao"
+    if c.get("esperando_h") and not nova:
+        return "negociacao"  # cliente respondeu e ninguem retornou: vale como negociacao, em qualquer etapa
+    if nova:
         return "novas"
     return "monitoramento" if c["coluna"] == "Monitoramento" else "followups"
 
@@ -512,16 +519,14 @@ def coletar_chat(agora, desde, cards, fone_cliente, pos_venda=None):
         if why:
             dispensadas[why] += 1
             esperando_h = None
-        # pos-venda = etiqueta PV, ou cliente com viagem perto no CRM esperando resposta. Vai so para o bloco do dono,
-        # nunca para a fila dos atendentes. Cliente de viagem perto que so conversa (sem esperar) segue o fluxo normal.
+        # Candidata a pos-venda = etiqueta PV, ou cliente com viagem perto esperando resposta. E so DICA: a conversa segue
+        # tambem o fluxo de venda e a IA decide pelo tom do que foi dito (etiqueta nem sempre esta atualizada; o cliente
+        # pode pedir reembolso e cotacao de hotel na mesma conversa). Sem IA (13h/17h) a candidata vai direto ao bloco do dono.
+        pv_info = None
         if tipos or (pv_card and esperando_h):
-            conversas_pv.append({"contato": nome, "tipos": tipos or ["Sem etiqueta"], "card": (pv_card or {}).get("titulo"),
-                                 "embarque_em_dias": (pv_card or {}).get("dias_para_embarque"),
-                                 "horas_esperando": esperando_h,
-                                 "conversa": ["%s %s: %s" % (_ts(m["created_at"]).astimezone(BRT).strftime("%d/%m %H:%M"), _papel(m, nomes),
-                                              (m.get("body") or "[%s]" % (m.get("media_type") or "mídia"))[:160])
-                                              for m in ms[-4:]]})
-            continue
+            pv_info = {"contato": nome, "tipos": tipos or ["Sem etiqueta"], "card": (pv_card or {}).get("titulo"),
+                       "embarque_em_dias": (pv_card or {}).get("dias_para_embarque"), "horas_esperando": esperando_h}
+            conversas_pv.append(pv_info)
         texto = ["%s %s: %s" % (_ts(m["created_at"]).astimezone(BRT).strftime("%d/%m %H:%M"), _papel(m, nomes),
                                 (m.get("body") or "[%s]" % (m.get("media_type") or "mídia"))[:280])
                  for m in ms[-MSGS_POR_CONVERSA:]]
@@ -537,6 +542,8 @@ def coletar_chat(agora, desde, cards, fone_cliente, pos_venda=None):
         quem = [_papel(m, nomes) for m in reais if _papel(m, nomes).startswith("EQUIPE") and _papel(m, nomes) != "EQUIPE(ex-membro)"]
         if cid:
             cards[cid]["conversa"] = texto
+            if pv_info:
+                cards[cid]["pos_venda_dica"] = pv_info
             if len(nome) > len(cards[cid]["cliente"]):  # card com so "Ana" e contato "Ana Paula Souza": fica o mais completo
                 cards[cid]["cliente"] = nome
             if h:
@@ -546,7 +553,7 @@ def coletar_chat(agora, desde, cards, fone_cliente, pos_venda=None):
             ult = quem[-1][7:-1] if quem else None  # "EQUIPE(Ana)" -> "Ana"; so atendente vira dono
             sem_card.append({"id": "conv-" + c["id"][:8], "contato": nome, "etiquetas": _tags(c), "conversa": texto,
                              "horas_esperando": h, "dono": _responsavel(ult) if ATENDENTES else None,
-                             "followup_da_luna": luna.get(c["id"])})
+                             "followup_da_luna": luna.get(c["id"]), "pos_venda_dica": pv_info})
         if h:
             esperando.append({"contato": nome, "card": cid[:8] if cid else None, "horas_esperando": h,
                               "ultimo_do_time": quem[-1] if quem else None,
@@ -584,11 +591,12 @@ SCHEMA = {
         "itens": {"type": "array", "items": {
             "type": "object", "additionalProperties": False,
             "required": ["id", "assunto", "acao", "motivo", "secao", "chance_pct", "prioridade", "etapa_certa",
-                         "motivo_etapa"],
+                         "motivo_etapa", "pos_venda", "tipos_pos_venda"],
             "properties": {"id": {"type": "string"}, "assunto": {"type": "string"}, "acao": {"type": "string"},
                            "motivo": {"type": "string"}, "secao": {"type": "string", "enum": list(SECOES_IA)},
                            "etapa_certa": {"type": "string", "enum": ["manter"] + list(ETAPAS_CRM)},
-                           "motivo_etapa": {"type": "string"},
+                           "motivo_etapa": {"type": "string"}, "pos_venda": {"type": "boolean"},
+                           "tipos_pos_venda": {"type": "array", "items": {"type": "string", "enum": list(PV_ACAO)}},
                            "chance_pct": {"type": ["integer", "null"]}, "prioridade": {"type": "integer"}}}},
         "rodape": {"type": "string"},
         "aprendizados": {"type": "string"},
@@ -625,7 +633,7 @@ def pensar(dados, turno, semanal, aprendizados, agora):
 
 # --- formato (WhatsApp/OpenWA): 1 abertura curta + 1 mensagem por pessoa, comecando com @mencao ---
 
-VENDA = SECOES[:4]  # ordem de trabalho; 'demais' e so arrumar o CRM
+VENDA = SECOES[:5]  # ordem de trabalho; 'demais' e so arrumar o CRM
 TOP_MANHA, TOP_NOITE, TOP_SEM_DONO, TOP_CHECAGEM = 5, 3, 3, 3
 DIAS = ("seg", "ter", "qua", "qui", "sex", "sáb", "dom")
 
@@ -672,12 +680,14 @@ def itens_da_fila(cards, sem_card):
                           "dono": c.get("puxar_por") or c.get("responsavel"),
                           "puxar_de": c["responsavel"] if c.get("puxar_por") else None,
                           "cards": c.get("cards_do_cliente"), "dias": c.get("dias_na_coluna") or 0,
-                          "coluna": c["coluna"], "funil": c.get("funil"),
+                          "coluna": c["coluna"], "funil": c.get("funil"), "pv": c.get("pos_venda_dica"),
+                          "horas": c.get("esperando_h"),
                           "motivo": "%s há %d dia%s" % (c["coluna"], c["dias_na_coluna"], "" if c["dias_na_coluna"] == 1 else "s")
                           if c.get("dias_na_coluna") is not None else c["coluna"]})
     for s in sem_card:
         itens.append({"id": s["id"], "tipo": "conversa", "cliente": s["contato"], "assunto": "sem card no CRM",
                       "valor": None, "secao": "novas", "dono": s.get("dono"), "puxar_de": None, "cards": None, "dias": 0,
+                      "pv": s.get("pos_venda_dica"), "horas": s.get("horas_esperando"),
                       "motivo": "esperando há %dh" % s["horas_esperando"] if s.get("horas_esperando") else "conversa sem card"})
     return itens
 
@@ -707,6 +717,25 @@ def aplicar_ia(itens, ia):
                           etapa_certa=r.get("etapa_certa") if r.get("etapa_certa") in ETAPAS_CRM else None,
                           motivo_etapa=_limpo(r.get("motivo_etapa"), 70)))
     return saida
+
+
+def pos_venda_da_ia(itens, ia, conversas_pv):
+    """Bloco do dono pelo que a IA leu na conversa (`pos_venda`), nao pela etiqueta. A etiqueta so entra quando a IA nao
+    avaliou o item (esqueceu) ou quando a candidata nao virou item (card nao acionavel): ai vale a dica."""
+    por_id = {x.get("id"): x for x in ia or []}
+    saida, vistos = [], set()
+    for it in itens:
+        pv = it.get("pv") or {}
+        if pv:
+            vistos.add(pv["contato"])
+        r = por_id.get(it["id"])
+        if not (r.get("pos_venda") if r else pv):
+            continue
+        tipos = [t for t in (r or {}).get("tipos_pos_venda") or [] if t in PV_ACAO] or pv.get("tipos") or ["Sem etiqueta"]
+        saida.append({"contato": it["cliente"], "tipos": tipos, "card": pv.get("card"),
+                      "embarque_em_dias": pv.get("embarque_em_dias"),
+                      "horas_esperando": pv.get("horas_esperando") or it.get("horas")})
+    return saida + [c for c in conversas_pv if c["contato"] not in vistos]
 
 
 def _cliente(it):
@@ -850,7 +879,7 @@ def abertura_manha(agora, frase, itens, agenda_luna, monitorar=()):
                                                                    ", " + total if total else ""),
                    ", ".join("%s %d%% (%s)" % (_nome(x["cliente"]), x["chance"], x["dono"] or "sem dono") for x in quentes[:6])
                    + (" e mais %d" % (len(quentes) - 6) if len(quentes) > 6 else "")]
-    linhas += ["", "📌 *Ordem para todos*: fechar > responder quem espera > follow-up > cotação nova > monitoramento"]
+    linhas += ["", "📌 *Ordem para todos*: fechar quem já está encaminhado > negociação de propostas enviadas > cotação nova > follow-up frio > monitoramento. Cliente que respondeu e espera conta como negociação."]
     linhas += linha_monitoramento(monitorar)
     hoje = agora.astimezone(BRT).strftime("%d/%m")
     n = sum((x.get("proximo_contato") or "").startswith(hoje) for x in agenda_luna or [])
@@ -1067,7 +1096,7 @@ def checagem(cards, esperando, conversas_pv=(), turno="meio", quentes=(), agora=
     abertura += linha_monitoramento(monitorar)  # todo o time avalia: sem dono por cliente
     abertura += ["", "Última janela do dia: zere quem espera, dê o último toque nos quentes (a Luna só vai até 19h30) e "
                      "deixe o que não fechar com data de retorno no CRM." if tarde
-                 else "Ordem: fechar > responder quem espera > negociação e proposta > monitoramento."]
+                 else "Ordem: fechar > negociação e proposta > cotação nova > follow-up frio > monitoramento. Cliente esperando 3h+ ou cotação nova parada 2h+: responda antes de seguir a lista."]
 
     em_jogo = em_jogo or {}
     andou = defaultdict(list)  # reconhecimento: o que cada um fez andar desde o bom dia
@@ -1349,6 +1378,7 @@ def main():
         return
 
     topo, rodape, itens_ia, novos_aprendizados = validar(pensar(dados, turno, semanal, aprendizados, agora))
+    conversas_pv = pos_venda_da_ia(itens, itens_ia, conversas_pv)
     itens = aplicar_ia(itens, itens_ia)
     previsoes = previsoes_dos_itens(itens)
     if turno == "manha":
