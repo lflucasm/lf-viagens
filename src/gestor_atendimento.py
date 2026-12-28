@@ -1189,9 +1189,10 @@ def previsoes_dos_itens(itens):
 
 
 def partes(texto, limite=3400):
-    """Telegram e OpenWA cortam em 4096: divide nas linhas em branco, sem cortar nada."""
+    """Telegram e OpenWA cortam em 4096: divide nas linhas em branco, sem cortar nada. Texto em blocos separados
+    por ━ (monitor de precos) divide entre os blocos, para nao partir um cliente no meio."""
     out = [""]
-    for p in texto.split("\n\n"):
+    for p in re.split(r"\n\n(?=━)" if "\n\n━" in texto else r"\n\n", texto):
         if out[-1] and len(out[-1]) + 2 + len(p) > limite:
             out.append("")
         out[-1] = out[-1] + "\n\n" + p if out[-1] else p

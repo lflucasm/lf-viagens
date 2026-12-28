@@ -92,9 +92,9 @@ assert cvm.voo(dict(bruto, price={"total": 4626.62, "passengerPrices": [{"totalB
 # mensagem: diz a fonte e o que o Google mostrou na conferencia do alerta
 pg = {"valor": 930.0, "data": "2099-03-15", "volta": "2099-03-20", "voo": "X", "fonte": "comprarviagem"}
 blo = lambda pg: "\n".join(mp._bloco({"ficha": {"cliente": "C"}, "achado": {"pagante": pg, "passageiros": 1}}, [], []))
-assert "via comprarviagem" in blo(pg) and "Google" not in blo(pg) and "margem" not in blo(pg)
-assert "via comprarviagem (sem a margem do site)" in blo(dict(pg, sem_margem=True))
-assert "via comprarviagem · Google: R$ 955" in blo(dict(pg, google=955.0)) and "Google não respondeu" in blo(dict(pg, google=None))
+assert "Fonte: comprarviagem" in blo(pg) and "Google" not in blo(pg) and "margem" not in blo(pg)
+assert "Sem a nossa margem" in blo(dict(pg, sem_margem=True))
+assert "comprarviagem · no Google: R$ 955" in blo(dict(pg, google=955.0)) and "Google não respondeu" in blo(dict(pg, google=None))
 print("ok")
 
 # site no maximo a cada 2h por card; resumo sempre busca de novo; busca mudou = busca de novo

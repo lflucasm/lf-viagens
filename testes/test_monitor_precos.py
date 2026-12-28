@@ -72,7 +72,7 @@ seats_aero.converter(list(m.values()) + list(volta.values()), "k")
 o = seats_aero.melhor_opcao(m, volta)
 assert (o["programa"], o["milhas"], o["reais"], o["milheiros"]) == ("smiles", 60000, 996.0, [15.0, 15.0]), o
 linha = mp._linha_milhas(o, 2)
-assert "≈ *R$ 996* por pessoa ida e volta (total R$ 1.992 para 2)" in linha and "60.000 milhas smiles" in linha, linha
+assert "COM MILHAS: R$ 996* por pessoa (nosso custo)\n2 pessoas: R$ 1.992" in linha and "60.000 milhas Smiles" in linha, linha
 sem = seats_aero.melhor_opcao(seats_aero.melhores([t("azul", 9000)]))
 assert sem["reais"] is None and "sem milheiro" in mp._linha_milhas(sem, 1)
 assert "60 dias" in mp._linha_milhas({"fora_do_alcance": True}, 1)
@@ -107,7 +107,7 @@ txt = mp.mensagem([{"ficha": {"cliente": "Cliente X", "titulo": "Lisboa", "respo
                     "achado": ach, "frases": fr}], ["Ana", "Bia"])
 assert txt.startswith("🚨 *ALERTA DE PREÇO*") and "🙋 *Quem verifica:* @Ana @Bia" in txt and "ATENÇÃO MÁXIMA" in txt
 assert "R$ 2.134 × 2 = *R$ 4.268* (cliente pediu até R$ 5.000)" in txt, txt
-assert "saindo de *Brasília*" in txt and "(total R$ 4.268 para 2)" in txt and "Entrou no orçamento" not in txt
+assert "Saindo de Brasília" in txt and "2 pessoas: R$ 4.268" in txt and "Entrou no orçamento" not in txt
 txt = mp.mensagem([{"ficha": {"cliente": "Ana", "responsavel": "Ana"}, "achado": {"busca": "x"}, "frases": []}], ["Ana", "Bia"])
 assert "@Ana" in txt and "@Bia" not in txt
 # dono: CRM se for atendente; senao quem do time mais falou nesta demanda; senao ninguem (marca o time todo)
@@ -137,10 +137,10 @@ c2 = {"ficha": {"cliente": "Cliente Y", "responsavel": None},
       "e": {}}
 e1["dias"] = {"2026-12-11": {"ultimo": 2300.0}, hoje: {"primeiro": 2300.0, "ultimo": 2134.0, "min": 2134.0, "min_hora": "14:00", "max": 2300.0}}
 ab = mp.resumo([c2, c1], "abertura", agora, ["Ana", "Bia"])
-assert ab.startswith("☀️ *MONITORAMENTO · ABERTURA DO DIA* · 12/12\n2 clientes monitorados · 🔥 1 dentro do orçamento")
-assert ab.index("Cliente X") < ab.index("Cliente Y")
-assert "📊 *Vs cotado:* R$ 2.530 → R$ 2.134 (-16%)" in ab and "📅 *Vs ontem:* R$ 2.300 → R$ 2.134 (-7%)" in ab
-assert "⚠️ *Atenção:* datas da conversa" in ab and "nenhum voo dentro do que o cliente aceita" in ab
+assert ab.startswith("☀️ *MONITORAMENTO · ABERTURA DO DIA* · 12/12\n2 clientes monitorados\n🔥 *Dentro do orçamento (1):* Cliente X\n⚠️ *Com pendência (1):* Cliente Y")
+assert ab.index("👤 *Cliente X*") < ab.index("👤 *Cliente Y*")
+assert "📊 Desde a cotação: *caiu 16%* (era R$ 2.530)" in ab and "📅 Desde ontem: *caiu 7%* (era R$ 2.300)" in ab
+assert "⚠️ *Resolver:* datas da conversa" in ab and "nenhum voo dentro do que o cliente aceita" in ab
 assert "@Ana" in ab and "@Ana @Bia" in ab
 c3 = dict(c2, achado=dict(c2["achado"], google_ok=False, aviso=None))
 assert "a busca não respondeu nesta checagem" in mp.resumo([c3], "abertura", agora)
@@ -156,8 +156,8 @@ r, ok = mp.buscar_pagante(GV([dict(longo, paradas=0, maior_conexao_min=0, conexo
 assert ok and r["valor"] == 900.0 and r["voo"] == "X saída 10:00, direto"
 fe = mp.resumo([c1, c2], "fechamento", agora, ["Ana", "Bia"])
 assert fe.startswith("🌙 *MONITORAMENTO · FECHAMENTO DO DIA*")
-assert "📅 *Hoje:* abriu R$ 2.300 · menor R$ 2.134 (14:00) · maior R$ 2.300 · agora R$ 2.134" in fe
-assert "⚠️ *Segue pendente:* datas da conversa" in fe and "Vs ontem" not in fe
+assert "📈 Hoje variou de R$ 2.134 (menor, 14:00) a R$ 2.300" in fe
+assert "⚠️ *Resolver:* datas da conversa" in fe and "Desde ontem" not in fe
 # 4 resumos por dia (09h30, 13h30, 17h30, 20h30; nunca na hora do gestor: 08h, 13h, 17h, 21h)
 at = lambda h, m=0: dt.datetime(2026, 12, 12, h, m, tzinfo=mp.ga.BRT)
 feitos = lambda *ks: {k: hoje for k in ks}
@@ -173,8 +173,22 @@ assert mp.resumo_devido({"abertura": "2026-12-11"}, at(9, 30)) == "abertura"    
 assert mp.resumo_devido(feitos("abertura"), at(16)) is None                      # tarde perdida (>2h): pula
 for tipo, cab in (("tarde", "🌤️ *MONITORAMENTO · INÍCIO DA TARDE*"), ("fim_tarde", "🌇 *MONITORAMENTO · FINAL DA TARDE*")):
     x = mp.resumo([c1, c2], tipo, agora, ["Ana", "Bia"])
-    assert x.startswith(cab) and "📅 *Hoje:* abriu" in x and "Vs ontem" not in x
+    assert x.startswith(cab) and "📈 Hoje variou" in x and "Desde ontem" not in x
 txt = mp.mensagem([{"ficha": {"cliente": "Z", "coluna": "Proposta Enviada"}, "achado": {"busca": "x"}, "frases": []}])
 assert "📌 *Etapa no CRM:* Proposta Enviada" in txt
+# voo do comprarviagem quebrado em ida e volta; acima do orcamento diz quanto; card nunca e partido entre mensagens
+junto = mp._linhas_pagante({"valor": 1.0, "voo": "Delta ida e volta (1 reserva): ida 22:55 direto · volta 22:50 direto"}, 1)
+assert "Delta · ida e volta na mesma reserva\n• Ida: sai 22:55, direto\n• Volta: sai 22:50, direto" in junto, junto
+# dinheiro x milhas na mesma base: sem margem compara com o custo, com margem compara com o preco ao cliente
+duas = {"pagante": {"valor": 1000.0, "sem_margem": True}, "milhas": {"reais": 1200.0, "cliente": 1500.0}}
+assert mp._mais_barato(duas) == "⚖️ *Mais barato hoje: em dinheiro* (R$ 200 a menos por pessoa)"
+assert "R$ 500 a menos" in mp._mais_barato(dict(duas, pagante={"valor": 1000.0})) and mp._mais_barato({}) is None
+acima = mp.mensagem([{"ficha": {"cliente": "W"}, "achado": dict(ach, orcamento=2000.0), "frases": []}])
+assert "hoje está R$ 134 acima" in acima and "ATENÇÃO" not in acima
+assert mp._trecho(dict(pedido, passageiros=2)) == "🛫 *A → B* · 2 pessoas\n📅 10/01 (só ida)"
+grande = "cabeçalho" + "".join("\n\n━━\n👤 %d\n\n%s\n\nfim%d" % (i, "x" * 900, i) for i in range(6))
+pedacos = mp.ga.partes(grande)
+assert len(pedacos) == 2 and "\n\n".join(pedacos) == grande
+assert all(p.count("👤") == p.count("\n\nfim") for p in pedacos)
 print(ab)
 print("ok")
