@@ -1,6 +1,6 @@
 {
  "schema": 1,
- "atualizado_em": "2026-12-30T16:00:23.781914+00:00",
+ "atualizado_em": "2026-12-30T17:43:56.206838+00:00",
  "cotacoes": [
   {
    "card_hash": "08c4a99a",
@@ -796,6 +796,63 @@
    ],
    "cotado_em": "2026-12-30T12:40:00-03:00",
    "expira_em": "2026-12-31T00:40:00-03:00",
+   "fonte": "muse-latam-ao-vivo",
+   "preco_tipo": "custo"
+  },
+  {
+   "card_hash": "af63af76",
+   "status": "cotado",
+   "programa": "latam",
+   "tarifa": "Light",
+   "rota": {
+    "origens": [
+     "BSB"
+    ],
+    "destinos": [
+     "NAT",
+     "CPV",
+     "JPA",
+     "REC"
+    ],
+    "origem_cotada": "BSB",
+    "destino_cotado": "JPA"
+   },
+   "datas": {
+    "ida": "2027-01-07",
+    "volta": "2027-01-18",
+    "flexivel": true
+   },
+   "passageiros": 2,
+   "milhas_pp": 93462,
+   "taxa_pp": 91.14,
+   "custo_rs_pp": 2585.35,
+   "milheiro": 26.69,
+   "milheiro_fonte": "faixa",
+   "milheiro_janela": "24h",
+   "dentro_dos_limites": true,
+   "voos": "Ida BSB-JPA 07/01 21:45-00:25 (+1) direto 2h40; volta JPA-BSB 18/01 04:15-07:00 direto 2h45",
+   "trechos": [
+    {
+     "sentido": "ida",
+     "origem": "BSB",
+     "destino": "JPA",
+     "milhas_pp": 58538,
+     "milheiro": 26.5,
+     "milheiro_fonte": "faixa",
+     "milheiro_janela": "24h"
+    },
+    {
+     "sentido": "volta",
+     "origem": "JPA",
+     "destino": "BSB",
+     "milhas_pp": 34924,
+     "milheiro": 27,
+     "milheiro_fonte": "faixa",
+     "milheiro_janela": "24h"
+    }
+   ],
+   "cotado_em": "2026-12-30T14:35:00-03:00",
+   "expira_em": "2026-12-31T02:35:00-03:00",
    "fonte": "muse-latam-ao-vivo",
    "preco_tipo": "custo"
   },
