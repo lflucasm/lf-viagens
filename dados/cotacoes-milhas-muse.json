@@ -1,6 +1,6 @@
 {
  "schema": 1,
- "atualizado_em": "2026-12-31T12:06:20.615189+00:00",
+ "atualizado_em": "2026-12-31T13:38:42.526316+00:00",
  "cotacoes": [
   {
    "card_hash": "08c4a99a",
@@ -40,7 +40,7 @@
   },
   {
    "card_hash": "2b4eed4b",
-   "status": "nao_verificado",
+   "status": "cotado",
    "programa": "smiles",
    "tarifa": "Smiles",
    "rota": {
@@ -59,17 +59,36 @@
     "flexivel": false
    },
    "passageiros": 2,
-   "milhas_pp": null,
-   "taxa_pp": null,
-   "custo_rs_pp": null,
-   "milheiro": null,
-   "milheiro_fonte": null,
-   "milheiro_janela": null,
-   "dentro_dos_limites": false,
-   "voos": "Smiles ao vivo MCZ-SSA 05-08/02 nao verificada (pagina em branco); seats.aero Pro ida Smiles direto 126100 mi vista agora, volta sem resultado",
-   "trechos": [],
-   "cotado_em": "2026-12-31T08:59:00-03:00",
-   "expira_em": "2026-12-31T14:59:00-03:00",
+   "milhas_pp": 220800,
+   "taxa_pp": 109.44,
+   "custo_rs_pp": 3697.45,
+   "milheiro": 16.25,
+   "milheiro_fonte": "faixa",
+   "milheiro_janela": "24h",
+   "dentro_dos_limites": true,
+   "voos": "Smiles sem Clube direto MCZ-SSA 05/02 G3 1917 12:50-14:00; volta SSA-MCZ 08/02 G3 1916 15:00-16:10; LATAM sem opcao nos limites (duracao min 5h05/5h30 >5h); Azul nao verificada (erro no site)",
+   "trechos": [
+    {
+     "sentido": "ida",
+     "origem": "MCZ",
+     "destino": "SSA",
+     "milhas_pp": 126900,
+     "milheiro": 16.25,
+     "milheiro_fonte": "faixa",
+     "milheiro_janela": "24h"
+    },
+    {
+     "sentido": "volta",
+     "origem": "SSA",
+     "destino": "MCZ",
+     "milhas_pp": 93900,
+     "milheiro": 16.25,
+     "milheiro_fonte": "faixa",
+     "milheiro_janela": "24h"
+    }
+   ],
+   "cotado_em": "2026-12-31T10:27:00-03:00",
+   "expira_em": "2026-12-31T22:27:00-03:00",
    "fonte": "muse-smiles-ao-vivo",
    "preco_tipo": "custo"
   },
