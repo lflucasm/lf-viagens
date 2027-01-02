@@ -1,6 +1,6 @@
 {
  "schema": 1,
- "atualizado_em": "2027-01-02T12:14:06.044222+00:00",
+ "atualizado_em": "2027-01-02T14:00:36.890789+00:00",
  "cotacoes": [
   {
    "card_hash": "08c4a99a",
@@ -66,7 +66,7 @@
    "milheiro_fonte": "faixa",
    "milheiro_janela": "24h",
    "dentro_dos_limites": true,
-   "voos": "GOL MCZ-SSA 05/02 direto 1h20; seats.aero Pro visto agora; Smiles nao verificado pagina em branco",
+   "voos": "GOL MCZ-SSA 05/02 12:50-14:00 direto 1h10; Smiles ao vivo 10:40 confirma 126900 mi pp sem Clube, taxa nao exibida ao vivo (seats.aero Pro 08:40: R$ 53,82); LATAM e Azul ao vivo sem opcao direta",
    "trechos": [
     {
      "sentido": "ida",
@@ -78,9 +78,9 @@
      "milheiro_janela": "24h"
     }
    ],
-   "cotado_em": "2027-01-02T08:40:00-03:00",
-   "expira_em": "2027-01-03T08:40:00-03:00",
-   "fonte": "seats.aero",
+   "cotado_em": "2027-01-02T10:41:00-03:00",
+   "expira_em": "2027-01-02T22:41:00-03:00",
+   "fonte": "muse-smiles-ao-vivo",
    "preco_tipo": "custo"
   },
   {
@@ -305,6 +305,60 @@
    "trechos": [],
    "cotado_em": "2027-01-02T09:05:00-03:00",
    "expira_em": "2027-01-02T15:05:00-03:00",
+   "fonte": "muse-latam-ao-vivo",
+   "preco_tipo": "custo"
+  },
+  {
+   "card_hash": "7e591b82",
+   "status": "cotado",
+   "programa": "latam",
+   "tarifa": "milhas LATAM Pass",
+   "rota": {
+    "origens": [
+     "SSA"
+    ],
+    "destinos": [
+     "AJU"
+    ],
+    "origem_cotada": "SSA",
+    "destino_cotado": "AJU"
+   },
+   "datas": {
+    "ida": "2027-02-26",
+    "volta": "2027-03-01",
+    "flexivel": false
+   },
+   "passageiros": 1,
+   "milhas_pp": 76405,
+   "taxa_pp": 210.07,
+   "custo_rs_pp": 2292.1,
+   "milheiro": 27.25,
+   "milheiro_fonte": "faixa",
+   "milheiro_janela": "24h",
+   "dentro_dos_limites": true,
+   "voos": "Ida SSA-AJU 26/02 LA3229 07:45-10:20 CGH + LA3562 GRU 18:20-21:00, 1 parada troca CGH-GRU, conexao 8h00 no limite, 13h15; volta AJU-SSA 01/03 LA3881 03:40-06:40 GRU + LA3624 CGH 11:20-13:30, 1 parada troca GRU-CGH, conexao 4h40, 9h50; LATAM ao vivo 10:38; Azul seats.aero 29k+29k nao confirmado na volta (ao vivo 130k), Smiles ao vivo 78.4k+78.4k",
+   "trechos": [
+    {
+     "sentido": "ida",
+     "origem": "SSA",
+     "destino": "AJU",
+     "milhas_pp": 37893,
+     "milheiro": 27.25,
+     "milheiro_fonte": "faixa",
+     "milheiro_janela": "24h"
+    },
+    {
+     "sentido": "volta",
+     "origem": "AJU",
+     "destino": "SSA",
+     "milhas_pp": 38512,
+     "milheiro": 27.25,
+     "milheiro_fonte": "faixa",
+     "milheiro_janela": "24h"
+    }
+   ],
+   "cotado_em": "2027-01-02T10:39:00-03:00",
+   "expira_em": "2027-01-02T22:39:00-03:00",
    "fonte": "muse-latam-ao-vivo",
    "preco_tipo": "custo"
   },
