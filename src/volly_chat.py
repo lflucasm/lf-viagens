@@ -315,8 +315,8 @@ class VollyChat(object):
     def mensagens_das_conversas(self, conversation_ids, desde=None, ate=None):
         ids = list(dict.fromkeys(conversation_ids))
         linhas = []
-        for i in range(0, len(ids), 50):
-            lote = ids[i:i + 50]
+        for i in range(0, len(ids), 8):  # com 50 o banco do chat da timeout (57014)
+            lote = ids[i:i + 8]
             filtros = {"conversation_id": "in.(%s)" % ",".join(lote)}
             filtros.update(self._entre("created_at", desde, ate))
             linhas += self._buscar_tabela("messages", {
