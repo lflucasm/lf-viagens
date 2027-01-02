@@ -26,6 +26,9 @@ on:
 
 jobs:
   revisao-clube:
+    # so no repo publico, que tem a OPENAI_API_KEY: em 01/01/2027 o agendamento rodou
+    # tambem no privado, sem a chave, e apagou o texto da IA de dezembro.
+    if: github.repository == 'lflucasm/lf-viagens'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
