@@ -208,7 +208,7 @@ def _reais(v):
     return ("R$ %s" % f"{v:,.2f}").replace(",", "X").replace(".", ",").replace("X", ".")
 
 
-def mensagem(dados, rev):
+def mensagem(dados, rev, falha=None):
     m = dados["mes"]
     b = dados["meses"][m]
     e = html.escape
@@ -217,7 +217,7 @@ def mensagem(dados, rev):
         f"{b['pontos']:,}".replace(",", "."), f"{b['milhas_recebidas']:,}".replace(",", "."),
         b["cpm_chegou_latam"] or "—", b["margem_por_milheiro"] or "—"))
     if not rev:
-        linhas.append("(a IA não respondeu; números gravados no painel)")
+        linhas.append("⚠️ A IA não escreveu a revisão: %s. Só os números foram gravados no painel." % e(str(falha)[:200]))
         return "\n".join(linhas)
     linhas += ["Nota %d/10. %s" % (rev["nota"], e(rev["resumo"])), ""]
     for titulo, chave in (("✅ Funcionou", "funcionou"), ("🔧 Melhorar", "melhorar"),
@@ -249,23 +249,27 @@ def main():
         if vendidos else None
     dados = {"mes": mes, "meses": por_mes, "venda_por_milheiro_3m": venda_mil, "hoje": estado_atual(turbo, venda_mil)}
 
-    rev = None
-    if config.openai_key:
-        try:
-            rev = revisar(dados)
-        except Exception as ex:  # sem IA ainda grava os numeros
-            print("IA falhou:", str(ex)[:200])
-    texto = mensagem(dados, rev)
+    rev = falha = None
+    try:
+        if not config.openai_key:
+            raise RuntimeError("OPENAI_API_KEY vazia")
+        rev = revisar(dados)
+    except Exception as ex:  # sem IA ainda grava os numeros; o erro sobe no fim
+        falha = ex
+    texto = mensagem(dados, rev, falha)
     print(texto)
     if args.plano:
         print(json.dumps(dados, ensure_ascii=False, indent=1)[:4000])
         return
-    supabase_rest.upsert(config.supabase_web_url, config.supabase_web_service_key, "clube_revisoes",
-                         [{"mes": mes, "gerado_em": datetime.datetime.now(datetime.timezone.utc).isoformat(),
-                           "metricas": dados, "revisao": rev}], "mes")
+    linha = {"mes": mes, "gerado_em": datetime.datetime.now(datetime.timezone.utc).isoformat(), "metricas": dados}
+    if rev:  # sem a coluna, o upsert preserva o texto que o mes ja tinha
+        linha["revisao"] = rev
+    supabase_rest.upsert(config.supabase_web_url, config.supabase_web_service_key, "clube_revisoes", [linha], "mes")
     ok, erro = alertas.enviar_telegram(config.telegram_token, config.telegram_chat, texto)
     if not ok:
         print("Telegram:", erro)
+    if falha:  # rodada vermelha no Actions
+        raise falha
 
 
 if __name__ == "__main__":

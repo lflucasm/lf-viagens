@@ -40,4 +40,41 @@ assert e["decisoes"] == {"assinar": 1, "cancelar": 1} and e["clubes_pagando_mes_
 assert e["lucro_possivel_proximo_ciclo"] == 2000.0 and e["cpfs_sobrando"] == 20  # (30-25) x 400
 assert "Nota 7/10" in r.mensagem({"mes": "2026-12", "meses": m}, {"nota": 7, "resumo": "<ok>", "funcionou": ["x"],
                                   "melhorar": [], "riscos": [], "acoes": [], "lucro": "y"})
+
+# main(): sem IA grava so os numeros (nao apaga o texto que ja existe), avisa no Telegram e termina em erro.
+# Caso real: 01/01/2027, 2a rodada sem OPENAI_API_KEY gravou revisao nula por cima da boa.
+TEXTO = {"nota": 7, "resumo": "bom", "funcionou": [], "melhorar": [], "riscos": [], "acoes": [], "lucro": "y"}
+
+
+class VollyFalsa:
+    milhas_contas = lambda self: contas
+    milhas_transferencias = lambda self, inicio: trans
+    emissoes = lambda self, inicio: emis
+
+
+def rodar(chave, ia):
+    gravado, enviado, erro = [], [], None
+    r.Volly, r.revisar, r.config.openai_key = VollyFalsa, ia, chave
+    r.supabase_rest.select = lambda *a: turbo
+    r.supabase_rest.upsert = lambda url, key, tabela, linhas, conflito: gravado.extend(linhas)
+    r.alertas.enviar_telegram = lambda token, chat, texto: (enviado.append(texto), (True, None))[1]
+    sys.argv = ["revisao_clube.py", "--mes", "2026-12"]
+    try:
+        r.main()
+    except Exception as ex:
+        erro = ex
+    return gravado[0], enviado[0], erro
+
+
+def ia_fora(dados):
+    raise OSError("HTTP Error 429: <limite>")
+
+
+linha, aviso, erro = rodar("", lambda d: TEXTO)
+assert "revisao" not in linha and linha["metricas"]["mes"] == "2026-12"
+assert "OPENAI_API_KEY vazia" in aviso and isinstance(erro, RuntimeError)
+linha, aviso, erro = rodar("chave", ia_fora)
+assert "revisao" not in linha and "429: &lt;limite&gt;" in aviso and isinstance(erro, OSError)
+linha, aviso, erro = rodar("chave", lambda d: TEXTO)
+assert linha["revisao"] == TEXTO and "Nota 7/10" in aviso and erro is None
 print("ok")
