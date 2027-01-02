@@ -12,8 +12,8 @@ localStorage (`sb-SEU_PROJETO_CHAT-auth-token`), extraido uma vez a
 mao. Ele GIRA a cada uso (Supabase invalida o antigo e devolve um novo) -
 por isso `.tokens_chat.json` existe: guarda o refresh_token mais recente
 pra sobreviver entre execucoes, exatamente como `.tokens.json` faz pro
-MilhasFlow, so que aqui NAO HA fallback de senha se o refresh morrer (ver
-ErroTokenChatExpirado).
+MilhasFlow. Se o refresh morrer, `_entrar_pela_volly` abre uma sessao nova
+pelo login da Volly, como a tela /chat-full faz (02/01/2027).
 
 Tabelas confirmadas (probe autenticado 2026-09-12): conversations,
 messages, wa_connections, protocols, quick_replies, organizations,
@@ -34,9 +34,10 @@ import urllib.request
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import supabase_rest
-from milhasflow import USER_AGENT_NAVEGADOR
+from milhasflow import ErroMilhasFlow, MilhasFlow, USER_AGENT_NAVEGADOR
 
 PAGINA = 1000
+CHAT_SSO_URL = "https://chat.volly.com.br/public/auth/sso"
 CHAT_AUTH_ID = "lfviagens"  # linha fixa em chat_auth_state (ver migration)
 
 
@@ -45,10 +46,8 @@ class ErroVollyChat(Exception):
 
 
 class ErroTokenChatExpirado(ErroVollyChat):
-    """O refresh_token guardado nao serve mais. Nao ha grant de senha pra
-    cair de volta (SSO/OTP) - precisa recapturar do localStorage do
-    navegador (ver docstring do modulo) e atualizar CHAT_REFRESH_TOKEN no
-    .env (ou .tokens_chat.json direto)."""
+    """O refresh_token guardado nao serve mais e a entrada pela Volly
+    (`_entrar_pela_volly`) tambem falhou: confira o login da Volly."""
 
 
 class VollyChat(object):
@@ -93,15 +92,15 @@ class VollyChat(object):
     def _tokens_remotos(self):
         """`chat_auth_state` no Supabase do painel - fonte compartilhada
         entre rodada local e o cron do GitHub Actions (que nao tem
-        filesystem persistente entre execucoes). Falha em silencio (None):
-        quem chama cai pro arquivo local."""
+        filesystem persistente entre execucoes). {} = sem linha; None = nao
+        deu pra ler."""
         if not self._tem_painel():
             return None
         try:
             linhas = supabase_rest.select(
                 self.cfg.supabase_web_url, self.cfg.supabase_web_service_key,
                 "chat_auth_state", {"id": "eq." + CHAT_AUTH_ID, "select": "*"})
-            return linhas[0] if linhas else None
+            return linhas[0] if linhas else {}
         except Exception:
             return None
 
@@ -109,6 +108,10 @@ class VollyChat(object):
         remoto = self._tokens_remotos()
         if remoto:
             return remoto
+        if remoto is None and self._tem_painel():
+            # o arquivo local pode ter um refresh_token velho, e usar um velho faz o Supabase derrubar
+            # a sessao de todo mundo (01/01/2027: Mac dormindo na revisao da Luna parou o monitor)
+            raise ErroVollyChat("nao consegui ler o token do chat no painel")
         if not os.path.exists(self.cfg.caminho_tokens_chat):
             return None
         try:
@@ -166,24 +169,36 @@ class VollyChat(object):
             return self._access_token
 
         refresh = self._refresh_token_atual()
-        if not refresh:
-            raise ErroTokenChatExpirado(
-                "CHAT_REFRESH_TOKEN nao configurado e nenhum .tokens_chat.json salvo.")
-
         url = self.cfg.chat_url + "/auth/v1/token?grant_type=refresh_token"
-        try:
-            resposta = self._requisitar(url, "POST", {"refresh_token": refresh},
-                                        autenticado=False)
-        except ErroVollyChat as e:
-            raise ErroTokenChatExpirado(
-                "Refresh falhou (%s). O token girou em outro lugar (navegador "
-                "aberto?) ou expirou de vez - recaptura do localStorage "
-                "necessaria (ver docstring de volly_chat.py)." % e)
-
+        resposta = None
+        if refresh:
+            try:
+                resposta = self._requisitar(url, "POST", {"refresh_token": refresh},
+                                            autenticado=False)
+            except ErroVollyChat:
+                pass  # token morto: entra de novo pela Volly
         if not resposta or not resposta.get("access_token"):
-            raise ErroTokenChatExpirado("Refresh nao devolveu token novo.")
+            resposta = self._entrar_pela_volly()
         self._guardar_tokens(resposta)
         return self._access_token
+
+    def _entrar_pela_volly(self):
+        """Sessao nova do chat a partir do login da Volly: o mesmo caminho da
+        tela /chat-full (flowchat-sso da um codigo de uso unico, o chat troca
+        pelo par de tokens). Mapeado no site em 02/01/2027."""
+        try:
+            entrada = MilhasFlow(self.cfg)._requisitar(
+                self.cfg.supabase_url + "/functions/v1/flowchat-sso", "POST", {"action": "issue"})
+            destino = urllib.parse.urlparse((entrada or {}).get("redirectUrl") or "")
+            codigo = urllib.parse.parse_qs(destino.query).get("sso_code", [""])[0]
+            resposta = self._requisitar(CHAT_SSO_URL, "POST", {"ssoCode": codigo}, autenticado=False) or {}
+        except (ErroMilhasFlow, ErroVollyChat) as e:
+            raise ErroTokenChatExpirado("Token do chat morto e a entrada pela Volly falhou (%s)." % e)
+        sessao = resposta.get("session") or {}
+        if not sessao.get("accessToken") or not sessao.get("refreshToken"):
+            raise ErroTokenChatExpirado("A Volly nao liberou a entrada no chat (%s)."
+                                        % (resposta.get("reason") or resposta.get("status")))
+        return {"access_token": sessao["accessToken"], "refresh_token": sessao["refreshToken"]}
 
     # ------------------------------------------------------------- Dados
 

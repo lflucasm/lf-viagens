@@ -240,15 +240,14 @@ class MilhasFlow(object):
         tem filesystem persistente entre execucoes). Sem isso, toda rodada
         do Actions cai pro login por senha - e desde que o MilhasFlow ligou
         protecao de captcha nesse endpoint (14/09/2026), login por senha sem
-        captcha_token sempre falha. Falha em silencio (None): quem chama cai
-        pro arquivo local."""
+        captcha_token sempre falha. {} = sem linha; None = nao deu pra ler."""
         if not self._tem_painel():
             return None
         try:
             linhas = supabase_rest.select(
                 self.cfg.supabase_web_url, self.cfg.supabase_web_service_key,
                 "milhasflow_auth_state", {"id": "eq." + MILHASFLOW_AUTH_ID, "select": "*"})
-            return linhas[0] if linhas else None
+            return linhas[0] if linhas else {}
         except Exception:
             return None
 
@@ -256,6 +255,10 @@ class MilhasFlow(object):
         remoto = self._tokens_remotos()
         if remoto:
             return remoto
+        if remoto is None and self._tem_painel():
+            # refresh_token velho do arquivo local faz o Supabase derrubar a sessao de
+            # todo mundo (foi o que parou o chat em 01/01/2027, ver volly_chat.py)
+            raise ErroMilhasFlow("nao consegui ler o token da Volly no painel")
         if not os.path.exists(self.cfg.caminho_tokens):
             return None
         try:
